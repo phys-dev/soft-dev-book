@@ -20,6 +20,7 @@ jobs:
           mdbook-version: '0.4.40'
 
       - run: mdbook build
+      - run: python3 web/fix_print_frames.py
 
       - name: Deploy
         uses: peaceiris/actions-gh-pages@v3
