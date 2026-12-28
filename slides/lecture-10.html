@@ -777,7 +777,7 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <tr style="background:#2AE881"><th style="width:18%; color:#201B10">Формат</th><th style="width:38%; color:#201B10">Функции</th><th style="width:44%; color:#201B10">Особенности</th></tr>
 <tr style="background:#FFFFFF"><td>.npy</td><td>np.save, np.load</td><td>двоичный, тип и форма в заголовке</td></tr>
 <tr style="background:#D4FAE6"><td>.npz</td><td>np.savez, savez_compressed</td><td>несколько массивов в архиве</td></tr>
-<tr style="background:#FFFFFF"><td>текст</td><td>savetxt, loadtxt, genfromtxt</td><td>читается в редакторе, втрое больше</td></tr>
+<tr style="background:#FFFFFF"><td>текст</td><td>savetxt, loadtxt, genfromtxt</td><td>размер зависит от формата чисел</td></tr>
 <tr style="background:#D4FAE6"><td>HDF5, Parquet</td><td>h5py, pandas</td><td>большие наборы, частичное чтение</td></tr>
 </table>
 <div style="display:flex; gap:32px">
@@ -787,10 +787,10 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 </div>
 <div style="width:820px; background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">loadtxt требует полных строк; genfromtxt заменяет пропуски на nan.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Пустое поле между запятыми genfromtxt с delimiter=',' и dtype=float по умолчанию заменит на nan.</p>
 </div>
 </div>
-<aside hidden>Изложение. Основным форматом для собственных массивов является .npy: np.save записывает двоичное содержимое буфера и заголовок с типом и формой, np.load читает его обратно без потери точности. Аргумент mmap_mode='r' не загружает файл целиком, а отображает его в память, и с диска читаются только те части, к которым обращается расчёт; это позволяет обрабатывать массивы больше оперативной памяти. Несколько массивов сохраняются в архив .npz функциями savez и savez_compressed. Текстовые файлы пишут savetxt и читают loadtxt и genfromtxt: такой файл открывается любым редактором, но занимает в несколько раз больше места, а чтение требует разбора каждой строки. loadtxt ожидает полные строки и на пропущенном значении останавливается с ошибкой, genfromtxt подставляет на его место nan. Большие наборы данных хранят в HDF5, к которому обращается пакет h5py, или в столбцовом формате Parquet, с которым работает pandas.</aside>
+<aside hidden>Изложение. Основным форматом для собственных массивов является .npy: np.save записывает двоичное содержимое буфера и заголовок с типом и формой, np.load читает его обратно без потери точности. Аргумент mmap_mode='r' не загружает файл целиком, а отображает его в память, и с диска читаются только те части, к которым обращается расчёт; это позволяет обрабатывать массивы больше оперативной памяти. Несколько массивов сохраняются в архив .npz функциями savez и savez_compressed. Текстовый файл можно открыть в редакторе. Его размер зависит от выбора формата в savetxt, числа цифр и разделителей. При чтении loadtxt или genfromtxt приходится разбирать строки. При чтении вещественных чисел из CSV стандартный вызов loadtxt с delimiter=',' остановится на пустом поле. Функция genfromtxt с тем же разделителем и dtype=float по умолчанию подставит nan. Если столбец пропущен вместе с разделителем, число полей в строке изменится, и это уже другая ошибка. Большие наборы данных хранят в HDF5, к которому обращается пакет h5py, или в столбцовом формате Parquet, с которым работает pandas.</aside>
 </section>
 <section id="demo-files" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">

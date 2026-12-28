@@ -173,6 +173,41 @@ body {
   .notes { height: 45%; padding: 10px 14px 2px; font-size: 15px; }
 }
 
+/* На телефоне встроенная лекция уже экрана. Оставляем место слайду
+   и всем кнопкам, включая переход в отдельную вкладку. */
+@media screen and (max-width: 380px) {
+  .bar {
+    grid-template-columns: auto 1fr;
+    height: 36px;
+    padding: 0 3px;
+    font-size: clamp(11px, 4vw, 14px);
+  }
+  .bar > span:first-child { display: none; }
+  .bar .nav, .bar .tools { gap: 0; }
+  .bar .counter { min-width: 0; width: 23vw; white-space: nowrap; }
+  .bar button, .bar a {
+    box-sizing: border-box;
+    min-width: 0;
+    width: min(12vw, 36px);
+    padding: 0;
+  }
+}
+
+@media screen and (max-height: 340px) {
+  .notes {
+    box-sizing: border-box;
+    min-height: 0;
+    height: 40%;
+    padding: 4px 10px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas > section.current { animation: none; }
+}
+
 /* Печать: все слайды подряд, по одному на лист */
 
 @media print {
