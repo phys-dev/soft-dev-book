@@ -437,6 +437,37 @@ VAGUE_LINKS = {"здесь", "тут", "сюда", "ссылка", "по ссы�
                "link", "этой ссылке", "документация", "docs", "репозиторий"}
 
 
+def lecture_page_refs(text, labels):
+    """Добавляет в указатель лекций ссылки на страницы глав и упражнений.
+
+    Пути берём из ссылок относительно intro/lectures.md. Номера страниц
+    подставляет XeLaTeX, поэтому после перевёрстки они останутся верными.
+    """
+    def ref(match):
+        title, path, anchor = match.groups()
+        key = ("./" + path, anchor or "")
+        if key not in labels:
+            labels[key] = "lecture-ref-" + str(len(labels) + 1)
+        return title + "\u00a0" + r"(\pageref{" + labels[key] + "})"
+
+    pattern = r"\[([^\]]+)\]\(\.\./([a-z0-9_/-]+\.md)(?:#([\w-]+))?\)"
+    return re.sub(pattern, ref, text)
+
+
+def mark_lecture_pages(text, path, labels):
+    """Метки относятся к началу главы или к заголовку блока упражнений."""
+    for key in [key for key in labels if key[0] == path]:
+        _, anchor = key
+        title = re.escape(anchor.replace("-", " ")) if anchor else ".+"
+        mark = r"\label{" + labels[key] + "}"
+        text, count = re.subn(
+            rf"^(#+ {title})$", lambda m: m[1] + "\n\n" + mark + "\n",
+            text, count=1, flags=re.M | re.I)
+        if count:
+            del labels[key]
+    return text
+
+
 def fix_links(text):
     """Приводит ссылки к виду, пригодному для бумаги.
 
@@ -851,6 +882,7 @@ def main(volume=None):
     wanted = VOLUMES[volume]["parts"] if volume else None
     parts = []
     chapter_slots = []
+    lecture_labels = {}
     stats = []
     keep = wanted is None
     for kind, title, path, level in parse_summary():
@@ -875,6 +907,8 @@ def main(volume=None):
         text = clean_alt(text)
         text = fix_math(text)
         text = fix_unicode(text)
+        if path == "./intro/lectures.md":
+            text = lecture_page_refs(text, lecture_labels)
         text = fix_links(text)
         # --- сокращения книжного издания ---
         is_nb = path in NOTEBOOKS
@@ -917,8 +951,12 @@ def main(volume=None):
             # во вводных и заключительных страницах термины только
             # перечислены — отмечать их в указателе незачем
             chapter_slots.append(len(parts))
+            text = mark_lecture_pages(text, path, lecture_labels)
         parts.append(text.strip() + "\n\n")
         stats.append((path, before, len(text)))
+
+    if lecture_labels:
+        raise ValueError(f"В указателе лекций нет страниц для {sorted(lecture_labels)}")
 
     # Разметка указателя идёт двумя проходами по всей книге: сперва
     # заголовки и полужирные выделения, то есть места, где термин вводят,
@@ -950,7 +988,8 @@ HoloViews, на бумаге показать невозможно: в элек�
 Seaborn) на месте.
 
 В-третьих, перекрёстные ссылки между главами в бумажной версии приведены
-просто названиями глав — ищи их по оглавлению.
+названиями глав. В таблице «Лекции и главы пособия» после каждой темы
+в скобках указана страница, с которой начинается её изложение.
 
 Замечания, опечатки и предложения присылай в issues репозитория
 **https://github.com/phys-dev/soft-dev-book**.
@@ -960,7 +999,7 @@ Seaborn) на месте.
     # а примечание идёт в оба, и «пять» в части, где их одна, читателя собьёт
     cut = "".join(parts).count("(вывод сокращён)")
     note = note.replace("{cut_count}", _ru_count(cut))
-    # примечание ставим сразу после «О книге» и «О себе», до первого раздела
+    # примечание ставим после вводных страниц, до первого раздела
     first = next((i for i, p in enumerate(parts) if p.startswith("\n\n# ")), 0)
     parts.insert(first, note)
 

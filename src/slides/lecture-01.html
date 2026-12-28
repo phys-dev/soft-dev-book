@@ -157,7 +157,7 @@
 <h2 style="font-size:76px; font-weight:800; line-height:1.15; color:#201B10">Master Boot Record</h2>
 </div>
 <div style="display:flex; flex-direction:column; gap:12px; align-items:center">
-<p style="font-size:32px; font-weight:800; color:#201B10">ДИСК (не более 2 ТиБ)</p>
+<p style="font-size:32px; font-weight:800; color:#201B10">ДИСК (2 ТиБ при секторе 512 байт)</p>
 <div style="width:1500px; height:380px; border:4px solid #201B10; border-radius:32px; padding:20px; display:flex; gap:24px">
 <div style="width:150px; background:#FF5F00; border-radius:24px; padding:20px 8px; display:flex; flex-direction:column; justify-content:space-between; align-items:center"><p style="font-size:30px; font-weight:700; color:#201B10">MBR</p><p style="font-size:26px; line-height:1.3; text-align:center; color:#201B10">512 байт</p></div>
 <div style="flex:1; background:#73CCFE; border-radius:24px; padding:20px 12px"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; text-transform:uppercase; color:#201B10">Первичный раздел</p></div>
@@ -166,7 +166,7 @@
 <div style="flex:1; background:#73CCFE; border-radius:24px; padding:20px 12px"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; text-transform:uppercase; color:#201B10">Первичный раздел</p></div>
 </div>
 </div>
-<p style="font-size:30px; line-height:1.4; color:#201B10">Запись MBR занимает первый сектор диска и описывает не более четырёх первичных разделов; номер сектора в ней 32-битный, поэтому размер диска ограничен 2 ТиБ.</p>
+<p style="font-size:30px; line-height:1.4; color:#201B10">В MBR четыре записи о разделах. Под номер начального сектора отведено 32 бита. При логическом секторе 4 КиБ адресуемый диапазон вырастет до 16 ТиБ.</p>
 <aside hidden>Изложение. Прошивка BIOS умеет немногое: прочитать первый сектор диска размером 512 байт в память по адресу 0x7C00 и передать ему управление. Этот сектор называется главной загрузочной записью (Master Boot Record, MBR). Помимо кода начального загрузчика в нём размещается таблица разделов, рассчитанная на четыре записи; отсюда ограничение в четыре первичных раздела.
 Ограничение размера следует из разрядности: номер сектора в записи таблицы 32-битный, и адресуется 2³² секторов по 512 байт, то есть 2⁴¹ байт = 2 ТиБ (около 2,2 ТБ в десятичных единицах). Для физиков полезно отметить разницу между ТиБ и ТБ: при таких объёмах она составляет около 10 %.</aside>
 </section>
@@ -205,7 +205,7 @@
 <h2 style="font-size:76px; font-weight:800; line-height:1.15; color:#201B10; background:#B6A3FF; padding:0px 14px">EBR</h2>
 </div>
 <div style="display:flex; flex-direction:column; gap:12px; align-items:center">
-<p style="font-size:32px; font-weight:800; color:#201B10">ДИСК (не более 2 ТиБ)</p>
+<p style="font-size:32px; font-weight:800; color:#201B10">ДИСК (2 ТиБ при секторе 512 байт)</p>
 <div style="width:1600px; height:440px; border:4px solid #201B10; border-radius:32px; padding:20px; display:flex; gap:20px">
 <div style="width:200px; background:#FF5F00; border-radius:24px; padding:16px 12px; display:flex; flex-direction:column; gap:16px; align-items:center">
 <p style="font-size:28px; font-weight:700; color:#201B10">MBR</p>
@@ -255,7 +255,7 @@
 </div>
 </div>
 <div style="display:flex; gap:32px">
-<div style="flex:1; display:flex; gap:20px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:80px; line-height:0.8; color:#D640D6">01</p><p style="flex:1; font-size:26px; line-height:1.35; color:#201B10">Номер сектора 64-битный: предел 8 ЗиБ</p></div>
+<div style="flex:1; display:flex; gap:20px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:80px; line-height:0.8; color:#D640D6">01</p><p style="flex:1; font-size:26px; line-height:1.35; color:#201B10">64 бита на LBA. При секторе 512 Б — 8 ЗиБ</p></div>
 <div style="flex:1; display:flex; gap:20px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:80px; line-height:0.8; color:#D640D6">02</p><p style="flex:1; font-size:26px; line-height:1.35; color:#201B10">По умолчанию 128 записей о разделах</p></div>
 <div style="flex:1; display:flex; gap:20px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:80px; line-height:0.8; color:#D640D6">03</p><p style="flex:1; font-size:26px; line-height:1.35; color:#201B10">Контрольные суммы CRC32 и резервная копия</p></div>
 </div>
@@ -769,18 +769,18 @@ Initramfs (initial RAM file system) разрешает это противоре
 <h2 style="font-size:76px; font-weight:800; line-height:1.15; color:#201B10; background:#FF5F00; padding:0px 14px">Secure Boot</h2>
 </div>
 <div style="display:flex; flex-direction:column; gap:28px; padding:0px 24px">
-<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">01</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">Запускаются только загрузчики, подписанные ключами из прошивки</p></div>
-<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">02</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">Изначально прошивка содержит сертификаты Microsoft, и запускаемое без настройки ПО должно быть подписано ими</p></div>
-<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">03</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">Возможно добавление собственных ключей (MOK) и подпись собираемого ПО</p></div>
+<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">01</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">Прошивка сверяет EFI-приложение с базами доверия и отзыва</p></div>
+<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">02</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">На многих ПК прошивка доверяет сертификату Microsoft для подписи shim</p></div>
+<div style="display:flex; gap:40px; align-items:center"><p style="width:110px; font-family:'Jersey 10', 'Courier New', monospace; font-size:120px; line-height:0.8; text-align:right; color:#E85400">03</p><p style="flex:1; font-size:32px; line-height:1.35; color:#201B10">Собственные ключи владельца (MOK) регистрируют через shim</p></div>
 </div>
 <p style="align-self:start; font-size:28px; line-height:1.4; color:#201B10; background:#FF5F00; padding:2px 12px">root@lab:~# mokutil --sb-state</p>
 <div style="background:#D4FAE6; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#2AE881; padding:2px 12px">Для физика</p>
-<p style="font-size:28px; line-height:1.45; color:#201B10">Самостоятельно собранный модуль ядра, например драйвер платы сбора данных, при включённом Secure Boot не загрузится без подписи ключом, зарегистрированным через MOK.</p>
+<p style="font-size:28px; line-height:1.45; color:#201B10">В Ubuntu модуль для платы сбора данных можно подписать своим ключом и зарегистрировать сертификат как MOK. Подпись модуля проверяет ядро.</p>
 </div>
-<aside hidden>Изложение. Secure Boot защищает цепочку загрузки от подмены: прошивка UEFI запускает только код, подписанный ключом из своей базы db. Угроза, от которой защищает механизм, — подмена загрузчика на диске, например после его извлечения и подключения к другой машине. Изначально в базе прошивки размещены сертификаты Microsoft, поэтому всё, что запускается без дополнительной настройки, должно быть подписано ими. Владелец машины может зарегистрировать собственные ключи MOK (Machine Owner Key) командой mokutil --import с подтверждением при перезагрузке и подписывать ими собираемое ПО.
+<aside hidden>Изложение. При включённом Secure Boot прошивка проверяет EFI-приложение. В базе db разрешены сертификаты или хеши образов, в dbx перечислены отозванные. Набор записей зависит от компьютера и настроек. Прошивка может доверять нескольким издателям. В типичной схеме Ubuntu она разрешает запуск shim, который в свою очередь знает сертификат дистрибутива. Механизм MOK позволяет добавить сертификат владельца для этой цепочки. После mokutil --import его регистрацию подтверждают при перезагрузке в MokManager. Такое действие не добавляет сертификат в db прошивки.
 Демонстрация. Команда mokutil --sb-state сообщает, включён ли Secure Boot: на компьютере с включённой защитой — «SecureBoot enabled», а в виртуальной машине стенда, прошивка которой Secure Boot не поддерживает, — «This system doesn't support Secure Boot».
-Для физиков: драйверы плат АЦП, собственные модули ядра и драйвер NVIDIA собираются через DKMS и при включённом Secure Boot требуют подписи; признак проблемы — сообщение «Key was rejected by service» при загрузке модуля.</aside>
+При сборке модуля через DKMS проверим, какой ключ использован для подписи и доверяет ли ему ядро. Один из возможных признаков ошибки при загрузке модуля — сообщение «Key was rejected by service».</aside>
 </section>
 <section id="shim" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
@@ -803,14 +803,13 @@ Initramfs (initial RAM file system) разрешает это противоре
 <x-connector x1="1060" y1="325" x2="1245" y2="200" route="hv" style="color:#201B10; border-width:4px"></x-connector>
 <x-connector x1="1370" y1="145" x2="1440" y2="145" style="color:#201B10; border-width:4px"></x-connector>
 </div>
-<p style="font-size:30px; line-height:1.4; color:#201B10">Прошивка проверяет подпись shim сертификатом Microsoft; shim содержит сертификат дистрибутива и проверяет им GRUB, а GRUB через shim проверяет ядро.</p>
+<p style="font-size:30px; line-height:1.4; color:#201B10">В типичной установке Ubuntu прошивка проверяет подпись shim. Тот проверяет GRUB по сертификату дистрибутива. GRUB через shim проверяет подпись ядра.</p>
 <div style="background:#F0EDFF; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#B6A3FF; padding:2px 12px">Пояснение</p>
-<p style="font-size:28px; line-height:1.45; color:#201B10">Microsoft не подписывает код под лицензией GPLv3, поэтому подписывается небольшой shim, а GRUB и ядро — ключом дистрибутива.</p>
+<p style="font-size:28px; line-height:1.45; color:#201B10">Обновить подписанное ядро можно без добавления его сертификата в прошивку каждой машины.</p>
 </div>
-<aside hidden>Изложение. Дистрибутивы Linux реализуют Secure Boot с помощью промежуточного загрузчика shim. Прошивка проверяет подпись shim сертификатом Microsoft, поскольку shim подписан Microsoft; в shim встроен сертификат дистрибутива, которым проверяется подпись GRUB; подписанный GRUB обращается к shim для проверки подписи ядра, а ядро в режиме lockdown загружает только подписанные модули. Нарушение любого звена прерывает загрузку, поэтому цепочку невозможно обойти, подменив одно из промежуточных звеньев.
-Причина появления shim состоит в том, что Microsoft не подписывает код под лицензией GPLv3, к которому относится GRUB. Заявки дистрибутивов на подпись shim проходят открытую проверку в репозитории rhboot/shim-review.
-Ограничения. Secure Boot не проверяет initrd, grub.cfg и параметры ядра; эти звенья защищают единые образы ядра (UKI), пароль на GRUB и шифрование диска с ключом в TPM. От физического доступа к машине Secure Boot не защищает.</aside>
+<aside hidden>Изложение. В типичной установке Ubuntu на ПК x86-64 сертификат Microsoft из базы доверия прошивки позволяет запустить shim. В shim встроен сертификат дистрибутива для проверки следующего загрузчика. Подписанный GRUB обращается к shim для проверки подписи ядра. Модули проверяет само ядро. Заявки дистрибутивов на подпись shim проходят открытую проверку в репозитории rhboot/shim-review.
+В этой схеме подпись отдельного файла ядра не распространяется автоматически на внешний initrd или grub.cfg. Когда ядро и initrd объединены в подписанный образ UKI, подпись покрывает и встроенный initrd.</aside>
 </section>
 <section id="pxe" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-direction:column">
@@ -1194,10 +1193,10 @@ Initramfs (initial RAM file system) разрешает это противоре
 <p style="font-size:30px; line-height:1.4; color:#201B10">При удалении и записи файлов свободное место дробится, и новый файл размещается в несмежных блоках; на жёстком диске это увеличивает время чтения.</p>
 <div style="background:#F0EDFF; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#B6A3FF; padding:2px 12px">Пояснение</p>
-<p style="font-size:28px; line-height:1.45; color:#201B10">Современные ФС снижают фрагментацию отложенным выделением места; на SSD фрагментация практически не влияет на скорость.</p>
+<p style="font-size:28px; line-height:1.45; color:#201B10">В ext4 помогает отложенное выделение блоков. У SSD нет перемещений головки, но остаётся обработка отдельных участков.</p>
 </div>
 <aside hidden>Изложение. Рассмотрим пример из исходной лекции. На диске последовательно записаны десять файлов по 4 КиБ. После удаления второго и десятого файлов освобождаются два несмежных блока. Если затем записать файл размером 8 КиБ, он будет разделён между началом и концом занятой области, и при чтении головке жёсткого диска придётся перемещаться между ними. Такое разбиение файлов называется фрагментацией.
-Современные файловые системы (ext4, XFS, btrfs) снижают фрагментацию, откладывая выделение места до момента записи на диск и подбирая непрерывные участки; ручная дефрагментация (e4defrag) требуется редко. На SSD время доступа не зависит от расположения блоков, поэтому фрагментация практически не влияет на скорость.</aside>
+Современные файловые системы (ext4, XFS, btrfs) снижают фрагментацию, откладывая выделение места до момента записи на диск и подбирая непрерывные участки; ручная дефрагментация (e4defrag) требуется редко. У SSD нет задержки на перемещение головки. Влияние фрагментации на число запросов и пропускную способность проверяют на конкретной нагрузке.</aside>
 </section>
 <section id="sec-fs-kinds" data-transition="fade" style="background:#E3F5FF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:row; gap:64px">
 <div style="flex:1; display:flex; flex-direction:column; justify-content:space-between">
@@ -2097,11 +2096,11 @@ TRIM. Твердотельный накопитель записывает да�
 </div>
 <div style="background:#F0EDFF; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#B6A3FF; padding:2px 12px">Пояснение</p>
-<p style="font-size:28px; line-height:1.45; color:#201B10">Снимок содержит файловую систему с тем же UUID; перед монтированием рядом с исходным томом UUID меняют: tune2fs -U random или xfs_admin -U generate.</p>
+<p style="font-size:28px; line-height:1.45; color:#201B10">У снимка тот же UUID файловой системы. Укажите путь к устройству снимка. Для XFS см. параметр nouuid.</p>
 </div>
 <aside hidden>Изложение. LVM решает пять задач. Он обеспечивает гибкое управление дисками, отвязывая файловые системы от разделов; позволяет распределять пространство динамически, увеличивая тома по мере необходимости; создаёт снимки томов, фиксирующие состояние перед рискованной операцией; масштабирует хранилище добавлением дисков в группу; наконец, умеет зеркалировать тома собственными средствами (lvcreate --type raid1), хотя чаще LVM размещают поверх массива mdadm.
 Особенность классического снимка LVM: перед перезаписью блока исходного тома старый блок копируется в снимок, поэтому запись в исходный том замедляется, а переполненный снимок становится недействительным. На ссылках, как в btrfs, работают тонкие (thin) снимки.
-Затруднение: снимок содержит файловую систему с тем же UUID, что и исходный том. Если монтировать их одновременно или указывать UUID в fstab, возникает конфликт; UUID снимка меняется командой tune2fs -U random (ext4) или xfs_admin -U generate (XFS), либо снимок монтируется по пути /dev/VG/LV (для XFS — с параметром nouuid).</aside>
+У файловой системы в снимке первоначально тот же UUID, что у исходной. По этому UUID два устройства уже не различить. В следующем опыте со снимком ext4 укажем его путь /dev/labvg/snap и отдельную точку монтирования. Менять UUID в этом опыте не потребуется. Для одновременного монтирования XFS и её снимка служит параметр nouuid.</aside>
 </section>
 <section id="demo-lvm" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
@@ -2126,12 +2125,12 @@ TRIM. Твердотельный накопитель записывает да�
 <h2 style="align-self:start; font-size:76px; font-weight:800; line-height:1.15; color:#201B10; background:#FCE300; padding:0px 14px">Заключение</h2>
 <div style="display:flex; flex-direction:column; gap:24px; padding:0px 24px">
 <div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">01</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">Загрузка представляет собой цепочку «прошивка → загрузчик → ядро → initramfs → init»; неисправность локализуется по месту обрыва.</p></div>
-<div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">02</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">Разметка MBR ограничена четырьмя разделами и 2 ТиБ; GPT и UEFI снимают эти ограничения.</p></div>
+<div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">02</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">В MBR четыре записи и при секторе 512 байт доступно 2 ТиБ. GPT можно использовать и с BIOS, и с UEFI.</p></div>
 <div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">03</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">Файл — это инод и блоки данных; имя хранится в каталоге, а иноды могут закончиться раньше места.</p></div>
 <div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">04</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">Файловая система выбирается под нагрузку: ext4 по умолчанию, XFS для больших файлов, btrfs для снимков.</p></div>
-<div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">05</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">RAID защищает от отказа диска, LVM обеспечивает гибкость, но резервной копии не заменяет ни то, ни другое.</p></div>
+<div style="display:flex; gap:36px; align-items:center"><p style="width:100px; font-family:'Jersey 10', 'Courier New', monospace; font-size:100px; line-height:0.8; text-align:right; color:#E85400">05</p><p style="flex:1; font-size:30px; line-height:1.4; color:#201B10">RAID1 из двух дисков переживёт отказ одного. LVM упрощает изменение размеров томов. Нужна и резервная копия.</p></div>
 </div>
-<aside hidden>Изложение. Подведём итоги лекции. Процесс загрузки представляет собой цепочку звеньев, каждое из которых находит следующее и передаёт ему управление, поэтому неисправность локализуется по последнему сообщению на экране. Ограничения разметки MBR являются следствием разрядности её полей и сняты в GPT и UEFI. Файл на диске представлен инодом и блоками данных, имя хранится в каталоге, а число инодов в ext4 ограничено. Файловая система выбирается под ожидаемую нагрузку, а схема дисков продумывается до записи данных, поскольку переразметка заполненного массива обходится значительно дороже предварительного планирования. RAID обеспечивает доступность, LVM — гибкость, однако ни то ни другое не заменяет резервной копии, хранимой отдельно.
+<aside hidden>Изложение. Подведём итоги лекции. Процесс загрузки представляет собой цепочку звеньев, каждое из которых находит следующее и передаёт ему управление, поэтому неисправность локализуется по последнему сообщению на экране. Ограничения разметки MBR связаны с размером её таблицы и разрядностью полей. В GPT устройство таблицы другое. Выбор между BIOS и UEFI относится к способу запуска загрузчика. Файл на диске представлен инодом и блоками данных, имя хранится в каталоге, а число инодов в ext4 ограничено. Файловая система выбирается под ожидаемую нагрузку, а схема дисков продумывается до записи данных, поскольку переразметка заполненного массива обходится значительно дороже предварительного планирования. RAID обеспечивает доступность, LVM — гибкость, однако ни то ни другое не заменяет резервной копии, хранимой отдельно.
 Следующее занятие: инструменты Linux (оболочка, конвейеры, поиск, процессы) — глава «Инструменты» и задание «Настройка окружения и работа с утилитами».</aside>
 </section>
 <section id="hw" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
@@ -2142,11 +2141,11 @@ TRIM. Твердотельный накопитель записывает да�
 <div style="display:flex; gap:20px; align-items:center"><p style="width:56px; font-family:'Jersey 10', 'Courier New', monospace; font-size:64px; line-height:0.8; color:#E85400">01</p><p style="flex:1; font-size:26px; line-height:1.4; color:#201B10">Виртуальная машина: сначала Legacy BIOS, затем UEFI</p></div>
 <div style="display:flex; gap:20px; align-items:center"><p style="width:56px; font-family:'Jersey 10', 'Courier New', monospace; font-size:64px; line-height:0.8; color:#E85400">02</p><p style="flex:1; font-size:26px; line-height:1.4; color:#201B10">Установка без archinstall: pacstrap, genfstab, arch-chroot</p></div>
 <div style="display:flex; gap:20px; align-items:center"><p style="width:56px; font-family:'Jersey 10', 'Courier New', monospace; font-size:64px; line-height:0.8; color:#E85400">03</p><p style="flex:1; font-size:26px; line-height:1.4; color:#201B10">Программный RAID1 из двух дисков</p></div>
-<div style="display:flex; gap:20px; align-items:center"><p style="width:56px; font-family:'Jersey 10', 'Courier New', monospace; font-size:64px; line-height:0.8; color:#E85400">04</p><p style="flex:1; font-size:26px; line-height:1.4; color:#201B10">Раздел загрузчика и запись efibootmgr на каждом диске</p></div>
+<div style="display:flex; gap:20px; align-items:center"><p style="width:56px; font-family:'Jersey 10', 'Courier New', monospace; font-size:64px; line-height:0.8; color:#E85400">04</p><p style="flex:1; font-size:26px; line-height:1.4; color:#201B10">На каждом диске свой ESP, в NVRAM две записи загрузки</p></div>
 </div>
 <div style="width:700px; background:#FFF9C1; border-radius:24px; padding:28px 32px; display:flex; flex-direction:column; gap:14px">
 <p style="font-size:32px; font-weight:800; color:#201B10">Требования к сдаче</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10">Загрузка с одним диском: cat /proc/mdstat показывает degraded, затем массив пересобран</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10">Отключить первый диск, загрузиться со второго, показать /proc/mdstat. Вернуть диск и проверить сборку массива</p>
 <p style="font-size:26px; line-height:1.4; color:#201B10">Вывод efibootmgr -v с записью загрузчика</p>
 <p style="font-size:26px; line-height:1.4; color:#201B10">Отчёт, по которому установку можно повторить</p>
 </div>

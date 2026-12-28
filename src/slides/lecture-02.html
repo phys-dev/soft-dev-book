@@ -298,7 +298,7 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <p style="font-size:28px; line-height:1.4; color:#6B665C">Расположение команды:</p>
 <p style="align-self:start; font-size:28px; line-height:1.4; color:#201B10; background:#2AE881; padding:2px 12px">type cd ls [</p>
 <p style="align-self:start; font-size:28px; line-height:1.4; color:#201B10; background:#2AE881; padding:2px 12px">which -a python3</p>
-<p style="font-size:28px; line-height:1.4; color:#201B10">which находит только файлы, type — также встроенные команды.</p>
+<p style="font-size:28px; line-height:1.4; color:#201B10">В Bash type покажет и встроенные команды, и функции, и псевдонимы.</p>
 </div>
 <div style="width:760px">
 <table style="font-size:26px; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; border:2px solid #201B10">
@@ -310,8 +310,8 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 </table>
 </div>
 </div>
-<aside hidden>Изложение. Команда в оболочке почти всегда является именем исполняемого файла. Оболочка разбивает строку на слова (argv), проверяет, не является ли первое слово встроенной командой (cd, [, echo и другие), и, если нет, ищет файл с таким именем в каталогах из переменной $PATH слева направо. Первый найденный файл запускается системным вызовом execve; сам execve по $PATH не ищет, поиск выполняет оболочка, а найденные пути кешируются (команда hash).
-which показывает только файлы, а type — и встроенные команды, и функции, и псевдонимы, поэтому ответ type точнее. which -a выводит все копии команды в $PATH, что позволяет обнаружить собственную сборку, установленную рядом с системной версией.
+<aside hidden>Изложение. Рассмотрим простую команду Bash. После раскрытия псевдонимов и подстановок первым словом может оказаться имя функции, встроенной команды или внешней программы. Для внешней команды без косой черты в имени оболочка ищет файл по каталогам PATH слева направо. Сам execve получает уже выбранный путь и аргументы. Найденный путь оболочка может запомнить (команда hash).
+Внешняя утилита which обычно ищет файлы по PATH, а встроенная type — и встроенные команды, и функции, и псевдонимы, поэтому ответ type точнее. which -a выводит все копии команды в $PATH, что позволяет обнаружить собственную сборку, установленную рядом с системной версией.
 Флаги команд не стандартизированы жёстко, но существуют соглашения (POSIX Utility Syntax Guidelines, GNU --help и --version): -h или --help выводит справку, -v — версию или подробный вывод, -y и -f отменяют подтверждение, -- отделяет флаги от аргументов.</aside>
 </section>
 <section id="demo-which" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
@@ -478,9 +478,9 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <table style="font-size:28px; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; border:2px solid #201B10">
 <tr style="background:#73CCFE"><th style="width:30%; color:#201B10">Клавиши</th><th style="width:70%; color:#201B10">Что происходит</th></tr>
 <tr style="background:#FFFFFF"><td>Ctrl+C</td><td>SIGINT: прерывание</td></tr>
-<tr style="background:#E3F5FF"><td>Ctrl+\</td><td>SIGQUIT: завершение с дампом памяти</td></tr>
+<tr style="background:#E3F5FF"><td>Ctrl+\</td><td>SIGQUIT: завершение, возможен дамп</td></tr>
 <tr style="background:#FFFFFF"><td>Ctrl+Z</td><td>SIGTSTP: приостановка</td></tr>
-<tr style="background:#E3F5FF"><td>Ctrl+D</td><td>не сигнал: конец ввода (EOF)</td></tr>
+<tr style="background:#E3F5FF"><td>Ctrl+D</td><td>на пустой строке — EOF, не сигнал</td></tr>
 </table>
 </div>
 <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:0px">
@@ -494,7 +494,7 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 </div>
 </div>
 <p style="font-size:28px; line-height:1.4; color:#201B10">jobs — список заданий; fg %1, bg %1, kill %1 — по номеру; stty -a — назначение клавиш.</p>
-<aside hidden>Изложение. Сочетания клавиш посылают процессу переднего плана сигналы, устройство которых рассматривается в следующей лекции. Ctrl+C посылает SIGINT (прерывание), Ctrl+\ — SIGQUIT (завершение с дампом памяти), Ctrl+Z — SIGTSTP (приостановка). Оба сигнала завершения программа может перехватить: например, JVM по SIGQUIT печатает дамп потоков и продолжает работу; не перехватывается только SIGKILL. Ctrl+D сигналом не является: драйвер терминала завершает текущее чтение, и программа получает конец ввода.
+<aside hidden>Изложение. Первые три сочетания клавиш посылают группе процессов переднего плана сигналы, устройство которых рассматривается в следующей лекции. Ctrl+C посылает SIGINT (прерывание), Ctrl+\ — SIGQUIT (завершение с дампом памяти), Ctrl+Z — SIGTSTP (приостановка). Оба сигнала завершения программа может перехватить: например, JVM по SIGQUIT печатает дамп потоков и продолжает работу. Перехватить SIGKILL и SIGSTOP нельзя. В каноническом режиме Ctrl+D на пустой строке возвращает программе нуль байтов, что она воспринимает как конец ввода. Если в строке уже есть символы, программа получит их, не дожидаясь перевода строки.
 Приостановленное задание не завершено. Встроенная команда bg продолжает его в фоне, fg возвращает на передний план; обе посылают SIGCONT. jobs выводит задания оболочки с номерами. Назначение клавиш выводит stty -a, а stty с аргументами изменяет его.</aside>
 </section>
 <section id="demo-jobs" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
@@ -1563,11 +1563,11 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <div style="flex:1">
 <table style="font-size:26px; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; border:2px solid #201B10">
 <tr style="background:#FCE300"><th style="width:26%; color:#201B10">Показатель</th><th style="width:22%; color:#201B10">Где</th><th style="width:52%; color:#201B10">Что означает</th></tr>
-<tr style="background:#FFFFFF"><td>load average</td><td>uptime, top</td><td>готовые к выполнению и ждущие диска задачи за 1, 5, 15 мин</td></tr>
+<tr style="background:#FFFFFF"><td>load average</td><td>uptime, top</td><td>задачи в состояниях R и D, средние за 1, 5, 15 мин</td></tr>
 <tr style="background:#FFF9C1"><td>us, sy, wa</td><td>top, vmstat</td><td>время процессора: программы, ядро, ожидание ввода-вывода</td></tr>
-<tr style="background:#FFFFFF"><td>%CPU</td><td>top, ps</td><td>100 % — одно ядро целиком</td></tr>
-<tr style="background:#FFF9C1"><td>available</td><td>free -h</td><td>память, доступная без вытеснения</td></tr>
-<tr style="background:#FFFFFF"><td>si, so</td><td>vmstat</td><td>обмен со swap: признак нехватки памяти</td></tr>
+<tr style="background:#FFFFFF"><td>%CPU</td><td>top, ps</td><td>100 % — один логический процессор</td></tr>
+<tr style="background:#FFF9C1"><td>available</td><td>free -h</td><td>оценка доступной памяти без подкачки</td></tr>
+<tr style="background:#FFFFFF"><td>si, so</td><td>vmstat</td><td>скорость чтения из swap и записи в swap</td></tr>
 </table>
 </div>
 <div style="width:560px; display:flex; flex-direction:column; gap:24px">
@@ -1577,12 +1577,13 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 </div>
 <div style="background:#D4FAE6; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#2AE881; padding:2px 12px">Для физика</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Расчёт в 4 потока: у процесса 400 %, а строка %Cpu(s) на 32-ядерной машине покажет около 12 %.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Четыре полностью загруженных потока дают 400 % у процесса и 12,5 % суммарной мощности 32 логических процессоров.</p>
 </div>
 </div>
 </div>
-<aside hidden>Изложение. Средняя загрузка (load average) — число процессов, готовых к выполнению или ждущих завершения ввода-вывода, усреднённое за 1, 5 и 15 минут; её сравнивают с числом ядер. Строка %Cpu(s) в top делит время процессора на пользовательский код (us), ядро (sy), простой (id) и ожидание ввода-вывода (wa). Столбец %CPU у процесса отсчитывается от одного ядра: 100 % означает одно ядро целиком, поэтому многопоточный процесс может показывать 400 % и больше. В free главный показатель — available, память, которую можно выделить без вытеснения; buff/cache ядро отдаёт по требованию. Ненулевые si и so в vmstat означают постоянный обмен со swap — признак нехватки памяти.
-Клавиши top: 1 — загрузка по ядрам, P и M — сортировка по процессору и по памяти, c — полная командная строка, d — интервал обновления (по умолчанию 3 с, для диагностики обычно задаётся 1 с). htop показывает загрузку каждого ядра цветными полосами. atop записывает состояние системы в файл (atop -w файл 60) и проигрывает его (atop -r файл, t и T — вперёд и назад), что позволяет исследовать сбой уже после того, как он произошёл.</aside>
+<aside hidden>Изложение. Для load average в Linux учитываются выполняющиеся и ожидающие процессора задачи, а также задачи в непрерываемом ожидании. Три показателя сглажены с характерными временами 1, 5 и 15 минут. Строка %Cpu(s) в top делит время процессора на пользовательский код (us), ядро (sy), простой (id) и ожидание ввода-вывода (wa). Столбец %CPU у процесса отсчитывается от одного ядра: 100 % означает одно ядро целиком, поэтому многопоточный процесс может показывать 400 % и больше. В free главный показатель — available, память, которую можно выделить без вытеснения; buff/cache ядро отдаёт по требованию. Ненулевые si и so в vmstat означают постоянный обмен со swap — признак нехватки памяти.
+Клавиши top: 1 — загрузка по ядрам, P и M — сортировка по процессору и по памяти, c — полная командная строка, d — интервал обновления (по умолчанию 3 с, для диагностики обычно задаётся 1 с). htop показывает загрузку каждого ядра цветными полосами. atop записывает состояние системы в файл (atop -w файл 60) и проигрывает его (atop -r файл, t и T — вперёд и назад), что позволяет исследовать сбой уже после того, как он произошёл.
+В Linux состояние R включает и выполняющиеся задачи, и готовые к выполнению. Состояние D соответствует непрерываемому ожиданию, возможному, в частности, при обращении к накопителю. По одному load average нельзя заключить, что не хватает именно процессорного времени.</aside>
 </section>
 <section id="demo-top" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
@@ -1813,16 +1814,16 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <div style="width:600px; display:flex; flex-direction:column; gap:24px">
 <div style="background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">В виртуальной машине аппаратных счётчиков обычно нет: событие cycles недоступно, используется программное cpu-clock.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Если счётчик cycles в виртуальной машине недоступен, проверьте программное событие cpu-clock.</p>
 </div>
 <div style="background:#F0EDFF; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#B6A3FF; padding:2px 12px">Пояснение</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Без отладочных символов вместо имён функций видны адреса; имена восстанавливаются установкой пакетов -dbgsym или сборкой с -g.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Для привязки выборок к строкам исходного файла нужны отладочные данные именно от этой сборки.</p>
 </div>
 </div>
 </div>
 <aside hidden>Изложение. perf — профилировщик, входящий в состав ядра Linux. perf top -F 99 в реальном времени показывает, в каких функциях система проводит процессорное время; частота 99 Гц выбрана так, чтобы выборки не совпадали по фазе с периодическими событиями. perf record записывает выборки в файл perf.data, ключ -g сохраняет стеки вызовов; perf report открывает отчёт, где [k] помечает функции ядра, а [.] — пользовательского кода. perf устанавливается пакетом linux-tools для работающего ядра.
-В виртуальной машине аппаратные счётчики процессора обычно недоступны, и perf record без аргументов завершится ошибкой на событии cycles; достаточно программного события cpu-clock. Если отказывает и оно, доступ ограничен параметром kernel.perf_event_paranoid.</aside>
+Набор аппаратных событий зависит от машины и настроек виртуализации. На учебной машине при недоступности cycles выберем программное событие cpu-clock. Различайте отсутствие поддержки события и отказ в доступе. На общей машине уточните правила профилирования у администратора. Имена функций иногда видны и без отладочных данных, а для привязки к строкам исходного кода полезна сборка с -g.</aside>
 </section>
 <section id="curl" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:48px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">

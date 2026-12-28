@@ -162,8 +162,8 @@
 
   function embeds(el, on) {
     Array.prototype.forEach.call(el.querySelectorAll("iframe[data-srcdoc]"), function (f) {
-      if (on) f.srcdoc = f.getAttribute("data-srcdoc");
-      else f.removeAttribute("srcdoc");
+      if (!on) f.removeAttribute("srcdoc");
+      else if (!f.hasAttribute("srcdoc")) f.srcdoc = f.getAttribute("data-srcdoc");
     });
   }
 
@@ -237,7 +237,8 @@
   }
 
   function fromHash() {
-    var id = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+    var id = location.hash.replace(/^#\/?/, "");
+    try { id = decodeURIComponent(id); } catch (e) { return 0; }
     if (!id) return 0;
     for (var i = 0; i < slides.length; i++) if (slides[i].id === id) return i;
     var n = parseInt(id, 10);
@@ -275,6 +276,8 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // Пробел на кнопке должен активировать её, не перелистывая лекцию.
+    if (e.key === " " && e.target.tagName === "BUTTON") return;
     // буквенные клавиши — по положению, чтобы работали и в русской раскладке
     var key = e.code === "KeyN" ? "n" : e.code === "KeyF" ? "f" : e.key;
     switch (key) {

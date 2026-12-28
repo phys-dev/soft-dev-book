@@ -711,6 +711,8 @@ def copy_cached(elements):
 
 Расчёт, не помещающийся в оперативную память, не выполняется вовсе или многократно замедляется: выделение памяти завершается ошибкой `MemoryError`, а при подкачке данные читаются с диска.
 
+См. также [четвёртую часть лекции об оптимизации](https://phys-dev.github.io/soft-dev-book/slides/lecture-09.html#/sec-mem) и [лекцию в PDF](https://github.com/phys-dev/soft-dev-book/releases/latest/download/soft-dev-book-lecture-09.pdf).
+
 <iframe src="../slides/lecture-09.html#/sec-mem" title="Слайды лекции «Оптимизация и параллельные вычисления»: память" loading="lazy" allowfullscreen style="width:100%; aspect-ratio:16/10; border:0; border-radius:6px"></iframe>
 
 ### Измерение памяти

@@ -410,7 +410,7 @@ NumPy на длинных операциях также освобождает G
 %load_ext Cython
 ```
 
-```cython
+```text
 %%cython
 
 from libc.math cimport cos

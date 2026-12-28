@@ -1611,18 +1611,18 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <table style="font-size:26px; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; border:2px solid #201B10">
 <tr style="background:#FF87FF"><th style="width:50%; color:#201B10">partial</th><th style="width:50%; color:#201B10">lambda</th></tr>
 <tr style="background:#FFFFFF"><td>закрепление при создании</td><td>позднее связывание</td></tr>
-<tr style="background:#FFEAFE"><td>сериализация pickle</td><td>нет сериализации</td></tr>
-<tr style="background:#FFFFFF"><td>атрибуты func, args, keywords</td><td>только текст лямбды</td></tr>
+<tr style="background:#FFEAFE"><td>pickle при условиях ниже</td><td>нет сериализации</td></tr>
+<tr style="background:#FFFFFF"><td>атрибуты func, args, keywords</td><td>обычная функция</td></tr>
 </table>
 <div style="background:#D4FAE6; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#2AE881; padding:2px 12px">Для физика</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">multiprocessing.Pool.map передаёт функцию в процессы через pickle: partial подходит, лямбда — нет; исходная функция — из импортируемого модуля.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Для Pool.map модуль pickle должен сериализовать и функцию, и все аргументы partial. Лямбда в key этому помешает.</p>
 </div>
 </div>
 </div>
 <aside hidden>Изложение. functools.partial закрепляет часть аргументов функции и возвращает новый вызываемый объект, которому закреплённые аргументы уже не передаются: partial(int, base=2) переводит двоичные строки в числа. Такой объект заменяет лямбду там, где готовую функцию необходимо донастроить перед передачей дальше.
 У partial три преимущества перед лямбдой. Значения аргументов закрепляются в момент создания, поэтому ловушки позднего связывания нет. Объект partial сериализуется модулем pickle, если сериализуемы исходная функция и закреплённые аргументы, а лямбда — нет. Закреплённые именованные аргументы можно переопределить при вызове: int2('10', base=10) даёт 10. Атрибуты func, args и keywords показывают, что именно закреплено, что удобно при отладке.
-Для физиков: интегратор quad ожидает функцию одной переменной, а функция Планка зависит от частоты и температуры; partial(planck, T=5800.0) закрепляет температуру. При распараллеливании через multiprocessing.Pool.map функция передаётся в процессы-исполнители через pickle, и partial работает там, где лямбда вызывает ошибку сериализации. Исходная функция при этом определяется в импортируемом модуле: на macOS и Windows процессы запускаются методом spawn, с Python 3.14 и на Linux — методом forkserver, и функция из ячейки блокнота исполнителям недоступна.</aside>
+Для физиков: интегратор quad ожидает функцию одной переменной, а функция Планка зависит от частоты и температуры; partial(planck, T=5800.0) закрепляет температуру. При распараллеливании через multiprocessing.Pool.map функция передаётся в процессы-исполнители через pickle, и partial работает там, где лямбда вызывает ошибку сериализации. Функцию удобно определить в импортируемом модуле. Например, partial(sorted, key=lambda x: x[1]) передать так не удастся из-за аргумента key. Заменим лямбду на operator.itemgetter(1). В главе про декораторы это проверено записью и чтением объекта через pickle.</aside>
 </section>
 <section id="ft-dispatch" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:48px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">

@@ -238,22 +238,21 @@ ChatGPT в 2022 году стал прорывом не архитектуры, 
 <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:32px">
 <div style="background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
-<p style="font-size:28px; line-height:1.4; color:#201B10; line-height:1.45">Дата среза: о событиях после окончания обучающего корпуса модель не знает.</p>
+<p style="font-size:28px; line-height:1.4; color:#201B10; line-height:1.45">Сведения о новой версии библиотеки проверяем по её документации.</p>
 </div>
 <div style="background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
-<p style="font-size:28px; line-height:1.4; color:#201B10; line-height:1.45">Модели недоступны файлы пользователя, пока они не переданы ей явно.</p>
+<p style="font-size:28px; line-height:1.4; color:#201B10; line-height:1.45">Проверьте, какие файлы переданы в запросе и к чему есть доступ у помощника.</p>
 </div>
 </div>
-<aside hidden>Изложение. Обучение состоит из двух этапов. Сначала модель в течение месяцев обрабатывает корпус текстов, собранных со всего интернета, и учится предсказывать продолжение, усваивая язык, факты и типовые приёмы программирования. Затем её дообучают следовать инструкциям и быть полезной в диалоге. Отсюда следуют два ограничения: модель не знает ничего после даты, на которой обрывается обучающий корпус, и не имеет доступа к файлам пользователя, пока они не переданы ей явно.
-Для физиков: на вопрос о свежей версии библиотеки или о недавно опубликованной работе модель отвечает правдоподобно, но по устаревшим сведениям; такие ответы проверяются по документации.</aside>
+<aside hidden>Изложение. Обучение состоит из двух этапов. Сначала модель в течение месяцев обрабатывает корпус текстов, собранных со всего интернета, и учится предсказывать продолжение, усваивая язык, факты и типовые приёмы программирования. Затем её дообучают следовать инструкциям и быть полезной в диалоге. Сведения о новой версии библиотеки могут отсутствовать в обучающем корпусе. Для проверки нужны документация этой версии, код или результат запуска. Помощник может получить их из запроса либо через доступные ему инструменты. Перед работой с проектом выясните, какие файлы ему доступны и что он действительно прочитал.</aside>
 </section>
 <section id="hallucinations" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
 <h2 style="font-size:76px; font-weight:800; line-height:1.15; color:#201B10">Уверенные</h2>
 <h2 style="font-size:76px; font-weight:800; line-height:1.15; color:#201B10; background:#73CCFE; padding:0px 14px">ошибки</h2>
 </div>
-<p style="font-size:30px; line-height:1.4; color:#201B10">Модель обучена порождать правдоподобное продолжение, а не истинное; механизма проверки фактов у неё нет.</p>
+<p style="font-size:30px; line-height:1.4; color:#201B10">Правдоподобное продолжение текста может содержать ошибку. Как её обнаружить?</p>
 <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:24px">
 <div style="background:#E3F5FF; border-radius:20px; padding:24px 28px; display:flex; gap:24px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:96px; line-height:0.8; color:#0B8FD6">01</p><div style="flex:1; display:flex; flex-direction:column; gap:6px"><p style="font-size:30px; font-weight:700; line-height:1.3; color:#201B10">Выдуманный аргумент функции</p><p style="font-size:26px; line-height:1.35; color:#201B10">в документации его нет, но «логично было бы иметь»</p></div></div>
 <div style="background:#E3F5FF; border-radius:20px; padding:24px 28px; display:flex; gap:24px; align-items:center"><p style="font-family:'Jersey 10', 'Courier New', monospace; font-size:96px; line-height:0.8; color:#0B8FD6">02</p><div style="flex:1; display:flex; flex-direction:column; gap:6px"><p style="font-size:30px; font-weight:700; line-height:1.3; color:#201B10">Несуществующая ссылка</p><p style="font-size:26px; line-height:1.35; color:#201B10">правдоподобный адрес статьи или страницы документации</p></div></div>
@@ -264,7 +263,7 @@ ChatGPT в 2022 году стал прорывом не архитектуры, 
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#2AE881; padding:2px 12px">Для физика</p>
 <p style="font-size:28px; line-height:1.4; color:#201B10; line-height:1.45">Несуществующая библиотека обнаруживается сразу, а перепутанный коэффициент может дойти до отчёта. Сведения ассистента о физике, численных методах и API проверяются по документации.</p>
 </div>
-<aside hidden>Изложение. Здесь заключена главная причина, по которой ИИ-ассистент не заменяет понимания. Модель обучена порождать правдоподобное продолжение, а не истинное, и механизма проверки фактов у неё нет. Если правильный ответ ей неизвестен, она не сообщит об этом, а сгенерирует то, что выглядит как правильный ответ. Такие выдумки называют галлюцинациями; в программировании они принимают узнаваемые формы: аргумент функции, придуманный по аналогии; правдоподобная, но выдуманная ссылка; формула с перепутанным коэффициентом; библиотека с осмысленным названием, которой не существует.
+<aside hidden>Изложение. Здесь заключена главная причина, по которой ИИ-ассистент не заменяет понимания. Предсказание продолжения текста не гарантирует истинности каждого утверждения. Иногда модель сообщает о нехватке сведений, иногда уверенно придумывает ответ. Проверим ссылку по первоисточнику, а формулу — на примере с заранее известным решением. Такие выдумки называют галлюцинациями; в программировании они принимают узнаваемые формы: аргумент функции, придуманный по аналогии; правдоподобная, но выдуманная ссылка; формула с перепутанным коэффициентом; библиотека с осмысленным названием, которой не существует.
 Для физиков: несуществующая библиотека обнаруживается на первом же импорте, а перепутанный коэффициент в научном коде может остаться незамеченным — программа запускается, выдаёт числа, числа попадают в отчёт. Всё, что ассистент сообщает о физике, численных методах и API библиотек, проверяется по документации и здравому смыслу; код, в котором разработчик не разобрался, в проект не включается.</aside>
 </section>
 <section id="demo-markov" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
@@ -1241,14 +1240,14 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 <p style="position:absolute; left:1086px; top:180px; width:166px; font-size:24px; line-height:1.3; text-align:center; color:#201B10; font-weight:700">git pull</p>
 </div>
 <div style="display:flex; gap:40px; align-items:start">
-<div style="flex:1"><div style="background:#F4F1EA; border-radius:18px; padding:22px 28px"><p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.45; color:#201B10">git remote -v                   # список удалённых репозиториев<br>git remote add origin &lt;адрес&gt;   # привязка к серверу<br>git push -u origin main         # отправка main и запоминание связки<br>git fetch                       # загрузка коммитов без изменения файлов<br>git pull                        # fetch и слияние с текущей веткой</p></div></div>
+<div style="flex:1"><div style="background:#F4F1EA; border-radius:18px; padding:22px 28px"><p style="font-family:'JetBrains Mono', 'Courier New', monospace; font-size:24px; line-height:1.45; color:#201B10">git remote -v                   # список удалённых репозиториев<br>git remote add origin &lt;адрес&gt;   # привязка к серверу<br>git push -u origin main         # отправка main и запоминание связки<br>git fetch                       # загрузка коммитов без изменения файлов<br>git pull --ff-only              # только перемотка вперёд</p></div></div>
 <div style="width:520px"><div style="background:#F0EDFF; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#B6A3FF; padding:2px 12px">Пояснение</p>
 <p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">Ритм работы: в начале сеанса git pull, по окончании git push. Чем чаще синхронизация, тем меньше конфликтов.</p>
 </div></div>
 </div>
 <aside hidden>Изложение. Пока коммиты находятся только на машине разработчика, нет ни резервной копии, ни совместной работы. Удалённый репозиторий (remote) хранит копию проекта на GitHub, GitLab или на институтской машине группы. После git clone в списке удалённых репозиториев уже есть origin — адрес, откуда выполнено копирование; локальный репозиторий привязывается к созданному на сервере командой git remote add.
-git push -u origin main отправляет ветку main на сервер, а ключ -u запоминает связку, после чего достаточно git push. git fetch безопасен всегда: он лишь обновляет локальные сведения о сервере, после чего коммиты коллег можно изучить командой git log origin/main. git pull объединяет fetch с немедленным слиянием. Типовой ритм работы: в начале сеанса выполняется git pull, по окончании — git push.</aside>
+git push -u origin main отправляет ветку main на сервер, а ключ -u запоминает связку, после чего достаточно git push. Обычный git fetch origin обновит сведения о ветках на сервере. Рабочие файлы останутся на месте. Посмотрим git log HEAD..origin/main. Перед обновлением текущей ветки команда git pull выполняет fetch. Дальше возможны перемотка вперёд, слияние или перенос коммитов в зависимости от параметров и настроек. С ключом --ff-only при расхождении веток Git остановится.</aside>
 </section>
 <section id="demo-remote" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
@@ -1348,21 +1347,21 @@ Git создан для текста и плохо работает с боль�
 </div>
 <table style="font-size:26px; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; border:2px solid #201B10">
 <tr style="background:#FCE300"><th style="width:45%; color:#201B10">Ситуация</th><th style="width:55%; color:#201B10">Команда</th></tr>
-<tr style="background:#FFFFFF"><td>Испорченный файл</td><td>git restore file.py — потеря правок</td></tr>
+<tr style="background:#FFFFFF"><td>Испорченный файл</td><td>git restore -- file.py — из индекса</td></tr>
 <tr style="background:#FFF9C1"><td>Лишнее в индексе</td><td>git restore --staged file.py</td></tr>
 <tr style="background:#FFFFFF"><td>Опечатка в сообщении или забытый файл</td><td>git commit --amend — до отправки</td></tr>
 <tr style="background:#FFF9C1"><td>Отмена коммита с сохранением изменений</td><td>git reset --soft HEAD~1 — правки в индексе</td></tr>
 <tr style="background:#FFFFFF"><td>Удаление последнего коммита с правками</td><td>git reset --hard HEAD~1 — потеря правок</td></tr>
 <tr style="background:#FFF9C1"><td>Отмена отправленного коммита</td><td>git revert a3f2c17 — обратный коммит</td></tr>
 <tr style="background:#FFFFFF"><td>Смена ветки при незаконченных правках</td><td>git stash, затем git stash pop</td></tr>
-<tr style="background:#FFF9C1"><td>Пропавшие коммиты</td><td>git reflog и git reset --hard &lt;хеш&gt;</td></tr>
+<tr style="background:#FFF9C1"><td>Пропавшие коммиты</td><td>git reflog, git branch rescue &lt;хеш&gt;</td></tr>
 </table>
 <div style="background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
 <p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">git reset --hard без предупреждения уничтожает незафиксированную работу: перед ним вызывается git status. Историю, уже отправленную коллегам, не переписывают.</p>
 </div>
 <aside hidden>Изложение. Зафиксированное в коммите почти невозможно потерять: Git скорее сохранит лишнее, чем удалит нужное. В таблице собраны типовые ситуации. git restore возвращает файл к версии из индекса, и правки, не добавленные в индекс, при этом исчезают. git commit --amend исправляет последний коммит, пока он не отправлен на сервер. git reset --soft HEAD~1 отменяет последний коммит, оставляя его изменения в индексе, а git reset --hard HEAD~1 удаляет его вместе с изменениями. Уже отправленный коммит отменяется командой git revert, создающей новый коммит с обратным изменением, без переписывания истории. git stash прячет незаконченные правки, git stash pop возвращает их.
-Если коммиты пропали, git reflog показывает журнал последних положений HEAD. Коммит, недостижимый ни через ветку, ни через тег, хранится в журнале около месяца, после чего удаляется сборщиком мусора, поэтому этот приём действует ограниченное время.
+Если коммиты пропали, git reflog показывает журнал последних положений HEAD. Проверим найденный коммит командой git show и создадим на нём ветку rescue. При этом файлы в рабочем каталоге останутся на месте. Журнал локальный, срок хранения записей о недостижимых коммитах по умолчанию составляет 30 дней. Позднее сборщик мусора может удалить и сам коммит.
 Историю переписывают reset, --amend и rebase; в ветках, уже отправленных на сервер и полученных коллегами, их не применяют: коллегам придётся разбираться с разошедшимся графом.</aside>
 </section>
 <section id="demo-undo" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:40px">
@@ -1409,7 +1408,8 @@ if(!matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches)setTimeout(
 &lt;/script&gt;&lt;/body&gt;&lt;/html&gt;
 "></iframe>
 <aside hidden>Демонстрация. Исходное состояние — репозиторий beam с одним коммитом, содержащим processing.py со строкой E0 = 1.0. В processing.py дописывается отладочная строка; git status --short помечает файл буквой M, а git restore возвращает его к зафиксированной версии. Затем правка константы фиксируется с опечаткой в сообщении, и git commit --amend заменяет сообщение; хеш коммита при этом меняется, поскольку это уже другой коммит. git reset --soft HEAD~1 возвращает изменения в индекс (буква M в первой колонке), после чего коммит создаётся заново.
-git reset --hard HEAD~1 удаляет последний коммит вместе с правками: в git log остаётся один коммит. git reflog показывает журнал положений HEAD, в котором удалённый коммит по-прежнему присутствует под именем HEAD@{1}, и git reset --hard HEAD@{1} возвращает историю.</aside>
+git reset --hard HEAD~1 удаляет последний коммит вместе с правками: в git log остаётся один коммит. git reflog показывает журнал положений HEAD, в котором удалённый коммит по-прежнему присутствует под именем HEAD@{1}, и git reset --hard HEAD@{1} возвращает историю.
+Запись сделана в учебном репозитории. HEAD@{1} указывает на предыдущее положение HEAD, которое зависит от уже выполненных команд. В своём репозитории сначала найдите нужный хеш в git reflog, затем сохраните его командой git branch rescue &lt;хеш&gt;.</aside>
 </section>
 <section id="ai-git" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:48px">
 <div style="display:flex; flex-wrap:wrap; align-items:baseline; gap:24px">
@@ -1419,9 +1419,9 @@ git reset --hard HEAD~1 удаляет последний коммит вмес�
 <div style="position:relative; width:1712px; height:330px">
 <div style="position:absolute; left:0px; top:110px; width:330px; height:110px; background:#FFF9C1; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">Коммит: точка возврата</p></div>
 <div style="position:absolute; left:430px; top:110px; width:330px; height:110px; background:#F0EDFF; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">Правки агента</p></div>
-<div style="position:absolute; left:860px; top:110px; width:330px; height:110px; background:#FCE300; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">git diff: чтение каждой правки</p></div>
+<div style="position:absolute; left:860px; top:110px; width:330px; height:110px; background:#FCE300; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">git diff и git diff --cached</p></div>
 <div style="position:absolute; left:1330px; top:0px; width:382px; height:110px; background:#D4FAE6; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">Принятие: git add -p, git commit</p></div>
-<div style="position:absolute; left:1330px; top:220px; width:382px; height:110px; background:#FFE2D1; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">Отказ: git restore .</p></div>
+<div style="position:absolute; left:1330px; top:220px; width:382px; height:110px; background:#FFE2D1; border-radius:18px; padding:10px 16px; display:flex; align-items:center; justify-content:center"><p style="font-size:26px; font-weight:700; line-height:1.3; text-align:center; color:#201B10">Отказ: git restore -p</p></div>
 <x-connector x1="330" y1="165" x2="430" y2="165" style="color:#201B10; border-width:4px"></x-connector>
 <x-connector x1="760" y1="165" x2="860" y2="165" style="color:#201B10; border-width:4px"></x-connector>
 <x-connector x1="1190" y1="165" x2="1330" y2="55" route="elbow" style="color:#201B10; border-width:4px"></x-connector>
@@ -1434,11 +1434,10 @@ git reset --hard HEAD~1 удаляет последний коммит вмес�
 </div>
 <div style="background:#FFE2D1; border-radius:20px; padding:24px 32px; display:flex; flex-direction:column; gap:12px">
 <p style="align-self:start; font-size:24px; font-weight:700; text-transform:uppercase; color:#201B10; background:#FF5F00; padding:2px 12px">Важно</p>
-<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">git restore не удаляет новые файлы, созданные агентом: их перечисляет git status.</p>
+<p style="font-size:26px; line-height:1.4; color:#201B10; line-height:1.45">git restore -p выбирает правки в рабочем файле. Новые файлы проверьте отдельно по git status.</p>
 </div>
 </div>
-<aside hidden>Изложение. Две половины лекции сходятся в одном порядке работы. Перед поручением агенту рабочий каталог приводится к чистому состоянию: всё нужное зафиксировано коммитом, который служит точкой возврата. Агент вносит правки, после чего git diff показывает каждую изменённую строку, и каждая из них читается. Принятые правки добавляются в индекс, при необходимости по частям командой git add -p, и фиксируются коммитом с сообщением, объясняющим изменение. Отвергнутые правки отменяются командой git restore .; новые файлы, созданные агентом, эта команда не удаляет, их перечисляет git status.
-Такой порядок делает работу агента наблюдаемой и обратимой: всё, что он сделал, видно в git diff и git status, а правки отслеживаемых файлов отменяются одной командой.</aside>
+<aside hidden>Изложение. Две половины лекции сходятся в одном порядке работы. Перед поручением агенту рабочий каталог приводится к чистому состоянию: всё нужное зафиксировано коммитом, который служит точкой возврата. После работы агента посмотрим git status, затем git diff для рабочих файлов и git diff --cached для изменений, уже попавших в индекс. Принятые правки добавляются в индекс, при необходимости по частям командой git add -p, и фиксируются коммитом с сообщением, объясняющим изменение. Команда git restore -p позволяет выбрать фрагменты, в которых рабочий файл следует вернуть к версии из индекса. Если нежелательная правка уже в индексе, сначала можно снять её оттуда с помощью git restore --staged -p. Новые неотслеживаемые файлы нужно просмотреть отдельно.</aside>
 </section>
 <section id="conclusion" style="background:#FFFFFF; color:#201B10; font-family:'JetBrains Mono', 'Courier New', monospace; padding:96px 104px; display:flex; flex-direction:column; gap:48px">
 <h2 style="align-self:start; font-size:76px; font-weight:800; line-height:1.15; color:#201B10; background:#FCE300; padding:0px 14px">Заключение</h2>

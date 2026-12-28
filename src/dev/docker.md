@@ -119,7 +119,7 @@ matplotlib==3.9.2
 
 `Dockerfile`:
 
-```dockerfile
+```text
 # Базовый образ: официальный Python, slim-вариант без лишних пакетов.
 # Версия Python зафиксирована тегом; точный образ закрепляет дайджест.
 FROM python:3.12-slim
