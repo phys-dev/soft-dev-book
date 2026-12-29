@@ -195,6 +195,7 @@
 <li>Для первого запуска оставляем обычную прошивку BIOS. В VirtualBox для этого выключена поддержка EFI. В QEMU пример такой прошивки — SeaBIOS.</li>
 <li>Подключаем установочный ISO-образ Arch Linux для x86-64 и проверяем доступ к сети, откуда будут загружаться пакеты.</li>
 </ol>
+<p>Для сетевого адаптера виртуальной машины подойдёт NAT с DHCP. Установочный образ уже умеет выходить в сеть. Чтобы она работала и после извлечения ISO, в обоих опытах установим <code>networkmanager</code> и включим службу в устанавливаемой системе. Перед <code>pacstrap</code> проверьте наличие адреса (<code>ip -br address</code>), маршрута (<code>ip route</code>) и разрешение имени зеркала. Команды для установки выполняются от имени root внутри виртуальной машины.</p>
 <h2 id="Установка-arch-linux-с-использованием-legacy-bios"><a class="header" href="#Установка-arch-linux-с-использованием-legacy-bios">Установка Arch Linux с использованием Legacy BIOS</a></h2>
 <p>Последовательность действий, повторяющаяся у любого дистрибутива, включает разметку диска, создание файловых систем на разделах, их монтирование в нужном порядке, распаковку базовой системы, вход в неё и установку загрузчика.</p>
 <ol>
@@ -237,19 +238,21 @@ mount /dev/sda2 /mnt/boot
 </li>
 <li>
 <p>Установим базовую систему.</p>
-<pre><code class="language-bash">pacstrap -K /mnt base linux linux-firmware
+<pre><code class="language-bash">pacstrap -K /mnt base linux linux-firmware networkmanager
 </code></pre>
 </li>
 <li>
 <p>Сгенерируем файл fstab.</p>
-<pre><code class="language-bash">genfstab -U /mnt &gt;&gt; /mnt/etc/fstab
+<pre><code class="language-bash">genfstab -U /mnt &gt; /mnt/etc/fstab.new
+cat /mnt/etc/fstab.new
+</code></pre>
+<p>Сверьте с <code>findmnt -R /mnt</code> источники и точки монтирования. Корень в новом файле должен соответствовать <code>/mnt</code>, а смонтированный отдельно загрузочный раздел — <code>/mnt/boot</code>. В свежей системе после проверки установите этот файл. Если в <code>fstab</code> уже есть собственные записи, перенесите изменения вручную.</p>
+<pre><code class="language-bash">mv /mnt/etc/fstab.new /mnt/etc/fstab
 </code></pre>
 </li>
 <li>
-<p>Перейдём в новую систему. Команда <code>arch-chroot</code> подменяет корень файловой
-системы на <code>/mnt</code>, после чего все команды выполняются так, как если бы загрузка
-уже была произведена в устанавливаемую систему. Механика подмены корня рассматривается в главе про
-внутреннее устройство Linux.</p>
+<p>Перейдём в новую систему. Команда <code>arch-chroot</code> меняет видимый процессу корень файловой
+системы на <code>/mnt</code>. Команды и конфигурация теперь берутся из установленной системы. Ядро всё ещё работает от установочного образа. Механика подмены корня рассматривается в главе про внутреннее устройство Linux.</p>
 <pre><code class="language-bash">arch-chroot /mnt
 </code></pre>
 </li>
@@ -261,15 +264,16 @@ grub-mkconfig -o /boot/grub/grub.cfg
 </code></pre>
 </li>
 <li>
-<p>Установим пароль root.</p>
+<p>Зададим пароль root и включим управление сетью при следующей загрузке.</p>
 <pre><code class="language-bash">passwd
+systemctl enable NetworkManager.service
 </code></pre>
 </li>
 <li>
-<p>Выйдем из chroot-окружения и размонтируем файловые системы.</p>
+<p>Выйдем из chroot-окружения, размонтируем файловые системы и выключим машину.</p>
 <pre><code class="language-bash">exit
 umount -R /mnt
-reboot
+poweroff
 </code></pre>
 </li>
 </ol>
@@ -291,7 +295,7 @@ cfdisk /dev/sdb
 дисках, иначе после отказа первого диска машина со второго не загрузится.</p>
 </li>
 <li>
-<p>Создадим RAID1 массив.</p>
+<p>Создадим массив RAID1.</p>
 <pre><code class="language-bash">mdadm --create --verbose /dev/md0 --level=1 --raid-devices=2 /dev/sda2 /dev/sdb2
 </code></pre>
 </li>
@@ -307,12 +311,16 @@ cfdisk /dev/sdb
 </li>
 <li>
 <p>Установим базовую систему.</p>
-<pre><code class="language-bash">pacstrap -K /mnt base linux linux-firmware mdadm nano
+<pre><code class="language-bash">pacstrap -K /mnt base linux linux-firmware networkmanager mdadm nano
 </code></pre>
 </li>
 <li>
 <p>Сгенерируем fstab.</p>
-<pre><code class="language-bash">genfstab -U /mnt &gt;&gt; /mnt/etc/fstab
+<pre><code class="language-bash">genfstab -U /mnt &gt; /mnt/etc/fstab.new
+cat /mnt/etc/fstab.new
+</code></pre>
+<p>Сверьте с <code>findmnt -R /mnt</code> источники и точки монтирования. Корень в новом файле должен соответствовать <code>/mnt</code>, а смонтированный отдельно загрузочный раздел — <code>/mnt/boot</code>. В свежей системе после проверки установите этот файл. Если в <code>fstab</code> уже есть собственные записи, перенесите изменения вручную.</p>
+<pre><code class="language-bash">mv /mnt/etc/fstab.new /mnt/etc/fstab
 </code></pre>
 </li>
 <li>
@@ -321,9 +329,10 @@ cfdisk /dev/sdb
 </code></pre>
 </li>
 <li>
-<p>Настроим mdadm.</p>
-<pre><code class="language-bash">mdadm --detail --scan &gt;&gt; /etc/mdadm.conf
+<p>Настроим mdadm. Сначала посмотрим, какие массивы видит программа.</p>
+<pre><code class="language-bash">mdadm --detail --scan
 </code></pre>
+<p>В <code>/etc/mdadm.conf</code> добавьте строку <code>ARRAY</code> для созданного зеркала. Сверьте UUID с выводом <code>mdadm --detail /dev/md0</code>. Если запись с таким UUID уже существует, не дублируйте её.</p>
 </li>
 <li>
 <p>Настроим mkinitcpio:</p>
@@ -354,15 +363,17 @@ grub-install --target=i386-pc /dev/sdb
 </code></pre>
 </li>
 <li>
-<p>Зададим пароль root и перезагрузим систему.</p>
+<p>Зададим пароль root, включим сеть при загрузке и выключим машину.</p>
 <pre><code class="language-bash">passwd
+systemctl enable NetworkManager.service
 exit
 umount -R /mnt
-reboot
+poweroff
 </code></pre>
 </li>
 </ol>
-<p>Дождёмся окончания синхронизации по <code>cat /proc/mdstat</code>. Выключим машину, отсоединим первый диск, отключим установочный образ и загрузимся со второго диска. Убедимся по <code>findmnt /</code>, что корень находится на массиве. При двух участниках вместо <code>[UU]</code> будет виден один из вариантов <code>[U_]</code> или <code>[_U]</code>. Вернём отключённый диск при выключенной машине. Перед проверкой второго диска обязательно убедимся, что первый снова входит в массив и синхронизация завершена. Простого подключения диска для этого может оказаться недостаточно.</p>
+<p>Отключите ISO-образ и загрузите систему с диска в режиме BIOS. Проверьте корневую файловую систему (<code>findmnt /</code>), раздел <code>/boot</code> (<code>findmnt --mountpoint /boot</code>) и полученный по DHCP адрес (<code>ip -br address</code>). Для перехода на UEFI позже снова понадобится установочный образ.</p>
+<p>Отключим ISO-образ и загрузим установленную систему с обоими дисками. Дождёмся окончания синхронизации по <code>cat /proc/mdstat</code>. Выключим машину, отсоединим первый диск и загрузимся со второго диска. Убедимся по <code>findmnt /</code>, что корень находится на массиве. При двух участниках вместо <code>[UU]</code> будет виден один из вариантов <code>[U_]</code> или <code>[_U]</code>. Вернём отключённый диск при выключенной машине. Перед проверкой второго диска обязательно убедимся, что первый снова входит в массив и синхронизация завершена. Простого подключения диска для этого может оказаться недостаточно.</p>
 <h2 id="Переключение-на-uefi-и-настройка-загрузчика"><a class="header" href="#Переключение-на-uefi-и-настройка-загрузчика">Переключение на UEFI и настройка загрузчика</a></h2>
 <p>Вернёмся к машине из первой установки, размеченной на sda1, sda2 и sda3: EFI-раздел там уже заведён. Зеркало из предыдущего раздела для этого шага не подходит, поскольку ESP в нём отсутствует; связка RAID1 с UEFI собирается самостоятельно в задании.</p>
 <p>Корневая файловая система и ядро у нас уже есть. Надо добавить на ESP загрузчик для UEFI и указать прошивке, где его искать.</p>
@@ -371,7 +382,7 @@ reboot
 <p>Остановим виртуальную машину.</p>
 </li>
 <li>
-<p>В настройках виртуальной машины изменим BIOS на UEFI.</p>
+<p>В настройках этой виртуальной машины изменим BIOS на UEFI. Здесь используется обычный GRUB без настройки подписей. Для опыта оставим Secure Boot выключенным в виртуальной машине.</p>
 </li>
 <li>
 <p>Загрузимся с ISO-образа Arch Linux. До входа в <code>arch-chroot</code> проверим, что каталог <code>/sys/firmware/efi</code> появился и в <code>/sys/firmware/efi/efivars</code> доступны переменные прошивки.</p>

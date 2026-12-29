@@ -224,12 +224,12 @@ save_to_database(processed_data)
 <p>Интуитивно представляется, что время распределено между ячейками примерно поровну, однако в действительности картина иная:</p>
 <p><img src="1_2_AsyncAPI_2_1629286153.png" alt="1_2_AsyncAPI_2_1629286153.png" /></p>
 <p>Бо́льшую часть времени программа ожидает ввода/вывода, а полезная работа теряется на этом фоне.
-Код можно распараллелить на процессы и потоки. Это поможет, но ненадолго: расходы ресурсов сервера возрастут, а число процессов и потоков ограничено, поскольку закончится либо оперативная память под потоки, либо ядра под процессы. Добавляется <code>GIL</code>, пропускающий через интерпретатор только один поток за раз: массовый параллелизм на потоках он делает бессмысленным и добавляет собственные накладные расходы, пусть и небольшие.</p>
+Если операции независимы, их можно выполнять в нескольких потоках. Когда поток ожидает данные от сокета, стандартная библиотека CPython освобождает GIL. В это время другой поток может обрабатывать уже полученные данные.</p>
 <p>Выполнение программы с потоками:</p>
 <p><img src="S1.1_4_AsyncAPI_1_1629286161.png" alt="S1.1_4_AsyncAPI_1_1629286161.png" /></p>
-<p>На I/O bound-задачах два потока работают почти вдвое лучше. Однако два потока, обращающиеся к одним и тем же данным, порождают проблему <a href="https://ru.wikipedia.org/wiki/%D0%A1%D0%BE%D1%81%D1%82%D0%BE%D1%8F%D0%BD%D0%B8%D0%B5_%D0%B3%D0%BE%D0%BD%D0%BA%D0%B8">«состояния гонок»</a>, а многопоточный код требует от разработчика большей внимательности, чем линейный. Кроме того, создать неограниченное число потоков невозможно: памяти под каждый стек они потребляют несравнимо больше, чем корутины.</p>
-<p>Интерпретатор по-прежнему бо́льшую часть времени ничего не выполняет, а лишь запрашивает у операционной системы, завершилась ли операция ввода-вывода, запущенная минуту назад. Процессы и потоки этого не меняют. Простаивать будет каждый из них, зато добавятся накладные расходы на переключение контекста и на память, выделенную под стеки, из-за чего положение может даже ухудшиться.</p>
-<p>Решение состоит не в увеличении числа исполнителей, а в том, чтобы один исполнитель не простаивал. Эту задачу решает асинхронный код.</p>
+<p>Пусть каждый из двух запросов занимает секунду, почти целиком уходящую на ожидание ответа. Если сервер обслуживает их одновременно, оба ответа можно получить примерно за секунду. При последовательной обработке запросов сервером такого выигрыша не будет.</p>
+<p>За каждый поток приходится платить памятью под стек и временем на переключение контекста. Если потоки обращаются к общим данным и хотя бы один изменяет их, результат может зависеть от порядка выполнения операций. Пример такой гонки разобран в главе о <a href="./gil.html">потоках и процессах</a>.</p>
+<p>Рассмотрим, как организовать ожидание данных от многих сокетов в одном потоке.</p>
 <h2 id="event-loop"><a class="header" href="#event-loop">Event-loop</a></h2>
 <p>Цикл событий является ядром асинхронных программ в Python. Разберём простую реализацию, предложенную Дэвидом Бизли (David Beazley) <a href="https://web.archive.org/web/20250108084634/http://www.dabeaz.com/coroutines/Coroutines.pdf">в 2009 году</a>: в ней отсутствуют конструкции, которыми с тех пор дополнились промышленные реализации, и устройство просматривается полностью. <a href="https://web.archive.org/web/20240119054015/http://www.dabeaz.com/coroutines/pyos8.py">Код Бизли</a> приведён к современной версии Python.</p>
 <p>Архитектура цикла событий:</p>
@@ -244,7 +244,7 @@ save_to_database(processed_data)
 <li><strong>Корутина для выполнения работы с I/O (I/O-tasks)</strong>. В планировщик добавляется специальная задача (Task), предназначенная для обработки I/O-событий от ОС.</li>
 <li><strong>Селектор (Selector)</strong>. Он принимает события от ОС и передаёт работу корутинам, ожидающим обработки I/O-сообщений.</li>
 </ul>
-<p>Планировщик принимает задачи и справедливо обрабатывает накопленный список.</p>
+<p>Планировщик по очереди передаёт управление готовым задачам. Если одна из них не вернёт управление, следующая не начнёт работу.</p>
 <pre><code class="language-python">from __future__ import annotations
 
 from collections import deque
@@ -283,9 +283,14 @@ class Scheduler:
 </code></pre>
 <p>Вся работа происходит в функции <code>event_loop()</code>, извлекающей задачи одну за другой. В функции <code>_run_once()</code> осуществляется обработка одной итерации цикла событий, где поочерёдно извлекаются и запускаются задачи, поставленные в очередь. Если задача не завершилась, то она возвращается в очередь <code>self.ready</code>. Очередь — <code>collections.deque</code>: планировщик работает в одном потоке, и синхронизированная <code>queue.Queue</code> с блокирующим <code>get</code> здесь не нужна. Выполненные задачи удаляет из планировщика функция <code>exit()</code>.</p>
 <p>Задачу добавляет функция <code>add_task()</code>: она принимает корутину и создаёт с ней задачу в планировщике. Уже созданную задачу ставит в планировщик функция <code>schedule()</code>.</p>
-<p>Устройство задачи:</p>
+<p>Задачу опишем классом <code>Task</code>. Для запросов к планировщику введём базовый класс <code>SystemCall</code>. Пример такого запроса появится ниже.</p>
 <pre><code class="language-python">import types
 from collections.abc import Generator
+
+class SystemCall:
+    def handle(self, sched, task):
+        raise NotImplementedError
+
 
 class Task:
     task_id = 0
@@ -297,29 +302,30 @@ class Task:
         self.sendval = None  # Value to send
         self.stack = []  # Call stack
 
-    # Run a task until it hits the next yield statement
     def run(self):
         while True:
             try:
                 result = self.target.send(self.sendval)
-
-                if isinstance(result, types.GeneratorType):
-                    self.stack.append(self.target)
-                    self.sendval = None
-                    self.target = result
-                else:
-                    if not self.stack:
-                        return
-                    self.sendval = result
-                    self.target = self.stack.pop()
-
-            except StopIteration:
+            except StopIteration as stop:
                 if not self.stack:
                     raise
-                self.sendval = None
                 self.target = self.stack.pop()
+                self.sendval = stop.value
+                continue
+
+            self.sendval = None
+            if isinstance(result, SystemCall):
+                return result
+            if isinstance(result, types.GeneratorType):
+                self.stack.append(self.target)
+                self.target = result
+            elif self.stack:
+                self.sendval = result
+                self.target = self.stack.pop()
+            else:
+                return
 </code></pre>
-<p>Задача представляет собой обёртку вокруг корутины. У каждой задачи есть свой <code>id</code>, учитываемый в планировщике в словаре <code>task_map</code>. По его заполненности планировщик определяет, остались ли невыполненные задачи.</p>
+<p>Задача представляет собой обёртку вокруг генератора. У каждой задачи есть свой <code>tid</code>, по которому планировщик находит её в словаре <code>task_map</code>. Когда вложенный генератор завершается через <code>return x</code>, значение <code>x</code> доступно в <code>StopIteration.value</code>. В учебной реализации первое обычное значение, переданное вложенным генератором через <code>yield</code>, также считается результатом вызова. Это соглашение нашего планировщика.</p>
 <p>Задача выполняет корутины методом <code>run()</code>. Пусть имеется корутина, вызывающая другую корутину, а та вызывает третью:</p>
 <pre><code class="language-python">def square(x):
     yield x * x
@@ -354,6 +360,7 @@ class Scheduler:
         self.ready = deque()
         self.selector = DefaultSelector()
         self.task_map = {}
+        self.add_task(self.io_task())
 
     def add_task(self, coroutine: Generator) -&gt; int:
         new_task = Task(coroutine)
@@ -443,71 +450,57 @@ class Scheduler:
         except StopIteration:
             self.exit(task)
             return
-        self.schedule(task)
+        if isinstance(result, SystemCall):
+            result.handle(self, task)
+        else:
+            self.schedule(task)
 
     def event_loop(self):
-        self.add_task(self.io_task())
         while len(self.task_map) &gt; 1:   # кроме самой io_task
             self._run_once()
 </code></pre>
-<p>Перед стартом цикла событий планировщик создаёт одну особую, бесконечную задачу <code>io_task</code>. Её бесконечный цикл забирает у селектора накопившиеся события и немедленно возвращает управление планировщику. Цикл событий работает, пока кроме <code>io_task</code> остаются другие задачи; сама она никогда не завершается, поэтому условие <code>while self.task_map</code> не остановилось бы никогда.</p>
+<p>При создании планировщика в очередь ставится служебная задача <code>io_task</code>. Она получает от селектора накопившиеся события и возвращает управление планировщику. Цикл работает, пока в <code>task_map</code> есть хотя бы одна задача помимо <code>io_task</code>. После её завершения в тот же планировщик можно добавить новые задачи и снова вызвать <code>event_loop()</code>.</p>
 <p>Если очередь задач пуста, селектор ожидает событий без тайм-аута, до появления новых. В противном случае тайм-аут равен 0, чтобы сразу забрать все события, накопленные операционной системой. Когда ни один дескриптор не зарегистрирован, <code>io_poll</code> сразу возвращается: ожидание без тайм-аута на пустом селекторе заблокировало бы программу навсегда.</p>
-<p>Поступившие из селектора события обрабатываются, а отработанные файловые дескрипторы удаляются. Одна и та же задача может ожидать присланных данных и одновременно пытаться записать свои, поэтому в поле <code>data</code> хранится кортеж <code>(reader, writer)</code>.</p>
-<p><code>event_loop</code> предоставляет интерфейс для работы с сокетами, четыре метода:</p>
+<p>Для одного дескриптора могут ожидаться два разных события. В <code>key.data</code> хранится пара <code>(reader, writer)</code>. В этой реализации на каждое направление приходится не более одной ожидающей задачи. После готовности к чтению убирается только соответствующая подписка. Сам сокет при этом остаётся открытым.</p>
+<p>Для работы с сокетами в классе <code>Scheduler</code> определены четыре метода:</p>
 <ul>
 <li><code>wait_for_read</code>,</li>
 <li><code>wait_for_write</code>,</li>
 <li><code>_remove_reader</code>,</li>
 <li><code>_remove_writer</code>.</li>
 </ul>
-<p>Эти методы позволяют работать с циклом событий, встроенным в ОС.</p>
-<p>Основным назначением цикла событий является переключение корутин, а обращаются ли те к сети, к диску или ничего не ожидают, для него безразлично.</p>
-<p>Остаётся конструкция <code>SystemCall</code>. Цикл событий напоминает работу ОС, и механизм прерываний, передающий управление наверх, заимствован у неё: в асинхронном коде прерывание обеспечивает <code>yield</code>. После переключения контекста может вызываться системная функция, запрошенная корутиной. Например, для создания новых задач:</p>
-<pre><code class="language-python">class SystemCall:
-    def handle(self, sched: Scheduler, task: Task):
-        pass
-
-
-class NewTask(SystemCall):
+<p>Два первых метода регистрируют интерес к чтению и записи, два последних снимают соответствующую подписку. Ожиданием занимается операционная система. Решение о том, какую корутину продолжить, принимает планировщик.</p>
+<p>До сих пор задача могла только уступить управление или завершить работу. Как ей запустить ещё одну задачу и получить её номер? Для этого передадим через <code>yield</code> объект класса <code>NewTask</code>.</p>
+<pre><code class="language-python">class NewTask(SystemCall):
     def __init__(self, target: Generator):
         self.target = target
 
     def handle(self, sched: Scheduler, task: Task):
-        tid = sched.add_task(self.target)
-        task.sendval = tid
+        task.sendval = sched.add_task(self.target)
         sched.schedule(task)
 </code></pre>
-<p>В <code>Scheduler</code> добавляется фрагмент:</p>
-<pre><code class="language-python">class Scheduler:
-    ...
-    def _run_once(self):
-        task = self.ready.get()
-        try:
-            result = task.run()
-            if isinstance(result, SystemCall):
-                result.handle(self, task)
-                return
-        except StopIteration:
-            self.exit(task)
-            return
-        self.schedule(task)
+<p>Метод <code>Task.run</code> вернёт этот объект методу <code>Scheduler._run_once</code>. Обработчик добавит дочернюю задачу, запишет её номер в <code>sendval</code> и вернёт родительскую задачу в очередь готовых. При возобновлении родитель получит номер как результат выражения <code>yield</code>.</p>
+<pre><code class="language-python">def child():
+    print("Дочерняя задача")
+    yield
+
+def parent():
+    tid = yield NewTask(child())
+    print("Номер дочерней задачи", tid)
+
+sched = Scheduler()
+try:
+    sched.add_task(parent())
+    sched.event_loop()
+    assert len(sched.task_map) == 1
+finally:
+    sched.selector.close()
 </code></pre>
-<p>А в <code>Task</code> — условие при выполнении корутин:</p>
-<pre><code class="language-python">class Task:
-    ...
-    def run(self):
-        while True:
-            try:
-                result = self.target.send(self.sendval)
-                if isinstance(result, SystemCall):
-                    return result
-                ...
-</code></pre>
-<p><code>NewTask</code> предоставляет интерфейс для создания новых задач в цикле событий и абстрагирует клиентский код. Это эмуляция защищённой среды ОС, предоставляющей безопасные методы для работы с ядром, чтобы клиентский код не мешал другим программам, запущенным в системе. Аналогичным образом можно реализовать <code>KillTask</code> или <code>WaitTask</code>.</p>
+<p>Сначала появится сообщение дочерней задачи. Она попала в очередь раньше, чем обработчик вернул в неё родителя. Сам номер зависит от того, сколько объектов <code>Task</code> уже создано.</p>
 <p>Последней проблемой являются блокирующие операции. Пока запущенная операция не завершится, цикл событий останавливается вместе с ней. Решается это на уровне сокетов: вызов <code>socket.setblocking(False)</code> переводит сокет в неблокирующий режим, и вместо ожидания он немедленно сообщает, что данных пока нет. Ожидать их будет селектор, сразу за всех.</p>
 <h2 id="asyncio"><a class="header" href="#asyncio">Asyncio</a></h2>
 <p><code>asyncio</code> является основной встроенной библиотекой для асинхронного программирования.</p>
-<p>С версии Python 3.5 в языке присутствует синтаксис async/await (PEP 492). Он предоставляет «нативные» корутины — отдельную сущность языка, а не повторно использованный генератор: вызов <code>async def</code> возвращает объект типа <code>coroutine</code>, перебрать который циклом <code>for</code> нельзя, а <code>await</code> допустим только внутри <code>async def</code>. Разделение позволило отличать корутины от генераторов на уровне синтаксиса и типов; в Python 3.6 к ним добавились асинхронные генераторы (PEP 525) и асинхронные включения (PEP 530), а генераторные корутины с декоратором <code>@asyncio.coroutine</code> удалены в Python 3.11.</p>
+<p>С версии Python 3.5 в языке есть синтаксис <code>async</code> и <code>await</code> (PEP 492). Вызов функции <code>async def</code> без <code>yield</code> возвращает объект корутины. Выражение <code>await</code> приостанавливает её до получения результата и при необходимости передаёт управление циклу событий. Если в теле <code>async def</code> есть <code>yield</code>, при вызове создаётся асинхронный генератор. Эта возможность появилась в Python 3.6 (PEP 525). В обычном файле программы <code>await</code> допустим внутри <code>async def</code>. В IPython его можно использовать и на верхнем уровне.</p>
 <p>Простая программа с async/await:</p>
 <pre><code class="language-python">import random
 import asyncio
@@ -561,7 +554,7 @@ await func1()
 <tr><td><code>run(main())</code></td><td>цикл событий для программы</td></tr>
 <tr><td><code>await gather(a, b, c)</code></td><td>одновременное ожидание; результаты в порядке аргументов</td></tr>
 <tr><td><code>create_task(c)</code></td><td>запуск корутины в фоне; ссылку на задачу сохраняют</td></tr>
-<tr><td><code>TaskGroup()</code> (Python 3.11)</td><td>группа задач; при ошибке одной отменяются остальные</td></tr>
+<tr><td><code>TaskGroup()</code> (Python 3.11)</td><td>Если задача завершается исключением, отличным от <code>CancelledError</code>, группа отменяет остальные задачи и дожидается их завершения.</td></tr>
 <tr><td><code>timeout(s)</code> (Python 3.11)</td><td>ограничение времени блока: <code>TimeoutError</code></td></tr>
 <tr><td><code>to_thread(f, ...)</code> (Python 3.9)</td><td>блокирующая функция в отдельном потоке</td></tr>
 </tbody></table>
@@ -659,32 +652,42 @@ def get_deferred():
 </code></pre>
 <h3 id="aiohttp"><a class="header" href="#aiohttp">Aiohttp</a></h3>
 <p>Асинхронные HTTP-клиент и сервер, построенные поверх asyncio.</p>
-<p><strong>Пример приложения:</strong></p>
+<p>Сервер запрашивает заголовок у внешней службы и возвращает его в верхнем регистре. Сеанс HTTP-клиента создаётся один раз на время жизни приложения. При остановке сервера блок <code>async with</code> закрывает его вместе с соединениями.</p>
 <pre><code class="language-python">import aiohttp
 from aiohttp import web
 
-async def get_phrase():
-    async with aiohttp.ClientSession() as session:
-        async with session.get('https://fish-text.ru/get', 
-                             params={'type': 'title'}) as response:
-            result = await response.json(content_type='text/html; charset=utf-8')
-            return result.get('text')
+client_key = web.AppKey("client", aiohttp.ClientSession)
+
+async def client_context(app):
+    timeout = aiohttp.ClientTimeout(total=5)
+    async with aiohttp.ClientSession(timeout=timeout) as client:
+        app[client_key] = client
+        yield
 
 async def index_handler(request):
-    return web.Response(text=await get_phrase())
+    client = request.app[client_key]
+    try:
+        async with client.get("https://fish-text.ru/get",
+                              params={"type": "title"}) as response:
+            response.raise_for_status()
+            # Служба может вернуть JSON с типом text/html.
+            data = await response.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+        raise web.HTTPBadGateway() from exc
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+        raise web.HTTPBadGateway()
+    return web.Response(text=data["text"].upper())
 
-async def response_signal(request, response):
-    response.text = response.text.upper()
-    return response
-
-async def make_app():
+def make_app():
     app = web.Application()
-    app.on_response_prepare.append(response_signal)
-    app.add_routes([web.get('/', index_handler)])
+    app.cleanup_ctx.append(client_context)
+    app.router.add_get("/", index_handler)
     return app
 
-web.run_app(make_app())
+if __name__ == "__main__":
+    web.run_app(make_app(), host="127.0.0.1", port=8080)
 </code></pre>
+<p>Пример рассчитан на Python 3.11 и новее, aiohttp 3.9 и новее. Текст преобразуется до создания ответа. К моменту вызова <code>on_response_prepare</code> длина тела уже может попасть в заголовок <code>Content-Length</code>. При смене регистра может измениться число байтов. Для проверки возьмём букву <code>ı</code> без точки. В UTF-8 она занимает два байта, а заглавная <code>I</code> — один.</p>
 <h3 id="fastapi"><a class="header" href="#fastapi">FastAPI</a></h3>
 <p>Современный фреймворк для быстрой разработки API, построенный на Starlette и Pydantic.</p>
 <p><strong>Простой пример API:</strong></p>
@@ -714,7 +717,7 @@ async def create_item(item: Add):
 <li><strong>задача вычисляет</strong> — применяются процессы (<code>multiprocessing</code>), векторизация NumPy или компиляция, разобранные в предыдущих главах;</li>
 <li><strong>и то и другое</strong> — применяется цикл событий для ожиданий в сочетании с пулом процессов для расчётов через <code>loop.run_in_executor</code>.</li>
 </ul>
-<p><strong>В асинхронном коде не должно быть блокирующих вызовов.</strong> Одна <code>time.sleep()</code> или синхронный запрос к базе останавливает не свою корутину, а всю программу.</p>
+<p><strong>Блокирующий вызов в потоке цикла событий задерживает все обслуживаемые этим циклом корутины.</strong> К другим потокам и процессам это ограничение не относится.</p>
 
                     </main>
 

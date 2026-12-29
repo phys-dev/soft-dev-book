@@ -210,7 +210,8 @@ print(c.get())  # 43
 <p>Название «конструктор», закрепившееся за <code>__init__</code>, строго говоря неверно, поскольку объект к этому моменту уже создан. Вызов класса выполняется в два шага: метод <code>__new__</code> получает те же аргументы, что и вызов, и создаёт объект, а затем <code>__init__</code> заполняет заготовку, полученную от него. Разница проявляется при наследовании от неизменяемого типа наподобие <code>int</code>, <code>float</code> или <code>tuple</code>, у которого изменять уже нечего, и вся работа переносится в <code>__new__</code>.</p>
 <pre><code class="language-python">class PositiveFloat(float):
     def __new__(cls, value):
-        if value &lt;= 0:
+        value = float(value)
+        if not value &gt; 0:
             raise ValueError("нужно &gt; 0")
         return super().__new__(cls, value)
 
@@ -359,8 +360,8 @@ print(model.params)  # [0.1, 0.5, 0.4]
 
     @temperature.setter
     def temperature(self, value):
-        if value &lt; 0:
-            raise ValueError("Температура ниже 0 К")
+        if not value &gt;= 0:
+            raise ValueError("Ожидается температура не ниже 0 К")
         self._t = value
 
     @property
@@ -696,7 +697,7 @@ callable(g)  # True
         return getattr(obj, self.name)
 
     def __set__(self, obj, value):
-        if value &lt;= 0:
+        if not value &gt; 0:
             raise ValueError(f"{self.public}: ожидается &gt; 0")
         setattr(obj, self.name, value)
 

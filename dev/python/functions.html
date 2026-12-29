@@ -332,7 +332,7 @@ bounded_min(-5, lo=0, hi=255)          # None
 
 xs = [1, 1, 2, 3]
 unique(xs)  # [1, 2, 3]
-unique(xs)  # [] 😱
+unique(xs)  # [] — множество сохранилось после первого вызова
 unique.__defaults__  # ({1, 2, 3},)
 </code></pre>
 <p>Второй вызов на тех же данных возвращает пустой список, поскольку множество <code>seen</code> уже содержит все числа с предыдущего вызова, что и показывает <code>__defaults__</code>. В объявлении указывается <code>None</code>, а настоящее множество создаётся внутри функции при каждом вызове.</p>
@@ -347,7 +347,7 @@ unique.__defaults__  # ({1, 2, 3},)
 
 xs = [1, 1, 2, 3]
 unique(xs)  # [1, 2, 3]
-unique(xs)  # [1, 2, 3] ✅
+unique(xs)  # [1, 2, 3] — новое множество при каждом вызове
 </code></pre>
 <p>Переданная коллекция копируется в новое множество, и объект вызывающей стороны не изменяется. Проверка <code>is None</code> надёжнее распространённой записи <code>seen or []</code>: оператор <code>or</code> подставляет значение по умолчанию вместо любого ложного значения. Настройка <code>k = k or 1.0</code> без сообщения об ошибке превратит переданный коэффициент 0.0 в 1.0, а для массива NumPy из нескольких элементов завершится ошибкой <code>ValueError</code>, поскольку истинность такого массива не определена.</p>
 <h3 id="Только-именованные-параметры"><a class="header" href="#Только-именованные-параметры">Только именованные параметры</a></h3>
@@ -355,7 +355,7 @@ unique(xs)  # [1, 2, 3] ✅
 <pre><code class="language-python">def flatten(xs, *, depth=None):
     pass
 
-flatten([1, [2], 3], depth=1)  # ✅
+flatten([1, [2], 3], depth=1)  # depth передан по имени
 flatten([1, [2], 3], 1)        # TypeError
 </code></pre>
 <p>Так оформляют настройки расчёта. По вызову <code>integrate(g, 0, 1, 1e-6, 100)</code> не понять, где допуск, а где число узлов, тогда как запись <code>integrate(g, 0, 1, tol=1e-6, n=100)</code> понятна без документации, а ошибочный позиционный вызов завершается <code>TypeError</code>.</p>
@@ -380,18 +380,18 @@ g(a=1)  # TypeError: g() got some positional-only arguments passed as keyword ar
     if kwargs.get("verbose", True):
         print("Logging enabled")
 
-runner("mysqld", limit=42)                    # ✅
-runner("mysqld", **{"verbose": False})        # ✅
+runner("mysqld", limit=42)                    # Logging enabled
+runner("mysqld", **{"verbose": False})        # нет вывода
 options = {"verbose": False}
-runner("mysqld", **options)                   # ✅
+runner("mysqld", **options)                   # нет вывода
 </code></pre>
 <p>Имена <code>args</code> и <code>kwargs</code> являются соглашением, а не требованием языка: значение имеют только звёздочки. Сочетание обеих даёт универсальную обёртку <code>def wrapper(*args, **kwargs): return f(*args, **kwargs)</code>, которая передаёт любые аргументы без изменений; на ней построены декораторы.</p>
 <h2 id="Распаковка-и-присваивание"><a class="header" href="#Распаковка-и-присваивание">Распаковка и присваивание</a></h2>
 <h3 id="Базовая-распаковка"><a class="header" href="#Базовая-распаковка">Базовая распаковка</a></h3>
 <p>Распаковка работает в любом присваивании. Слева записывается структура, составленная из имён, справа располагается итерируемый объект, и Python раскладывает второе по первому, причём форма слева может повторять вложенность справа.</p>
-<pre><code class="language-python">x, y, z = [1, 2, 3]           # ✅
-x, y, z = {1, 2, 3}           # ✅ (но порядок не гарантирован!)
-x, y, z = "xyz"               # ✅
+<pre><code class="language-python">x, y, z = [1, 2, 3]           # x = 1, y = 2, z = 3
+x, y, z = {1, 2, 3}           # порядок не гарантирован
+x, y, z = "xyz"               # x = "x", y = "y", z = "z"
 
 # Распаковка вложенных структур
 rectangle = (0, 0), (4, 4)
@@ -514,16 +514,16 @@ f()  # 44
 <pre><code class="language-python">def cell(value=None):
     def get():
         return value
-    def set(update):
+    def put(update):
         nonlocal value
         value = update
-    return get, set
+    return get, put
 
-get, set = cell()
-set(42)
+get, put = cell()
+put(42)
 get()  # 42
 </code></pre>
-<p>Две функции разделяют одну переменную <code>value</code>, существующую столько же, сколько они сами. Интерпретатор хранит её в ячейке, на которую ссылается кортеж <code>get.__closure__</code>; помимо <code>get</code> и <code>set</code>, к ней обращаются только через этот служебный атрибут, предназначенный для отладки: <code>get.__closure__[0].cell_contents</code>.</p>
+<p>Функции <code>get</code> и <code>put</code> разделяют одну переменную <code>value</code>. Ссылка на ячейку находится в <code>__closure__</code> каждой функции. Это можно проверить выражением <code>get.__closure__[0] is put.__closure__[0]</code>. После <code>put(42)</code> в <code>get.__closure__[0].cell_contents</code> лежит 42.</p>
 <p>Можно проверить и обратное. Два вызова одной фабрики создают разные ячейки. Пронумеруем события, приходящие с двух независимых каналов.</p>
 <pre><code class="language-python">def make_counter():
     count = 0
@@ -543,11 +543,11 @@ print(a.__closure__[0].cell_contents)  # 3
 <h2 id="Функциональное-программирование"><a class="header" href="#Функциональное-программирование">Функциональное программирование</a></h2>
 <h3 id="Анонимные-функции-lambda"><a class="header" href="#Анонимные-функции-lambda">Анонимные функции (lambda)</a></h3>
 <p>Функцию в одну строку, передаваемую в <code>sorted</code> или <code>map</code>, задаёт <code>lambda</code>. Её тело представляет собой одно выражение, и его значение становится результатом без <code>return</code>.</p>
-<pre><code class="language-python">lambda arguments: expression
+<pre><code class="language-python">def square(x):
+    return x ** 2
 
-# Эквивалентно:
-def &lt;lambda&gt;(arguments):
-    return expression
+values = [-2, 0, 3]
+assert list(map(lambda x: x ** 2, values)) == list(map(square, values))
 </code></pre>
 <p>Список параметров у лямбды такой же, как у обычной функции, со звёздочками и значениями по умолчанию.</p>
 <pre><code class="language-python">lambda x: x ** 2
@@ -646,7 +646,10 @@ quad(partial(gauss, mu=0.0, sigma=1.0), -5, 5)  # partial
 </ul>
 <h3 id="Выражения-и-операторы"><a class="header" href="#Выражения-и-операторы">Выражения и операторы</a></h3>
 <p>Пробелы вокруг операторов расставляются по приоритету, чтобы структура выражения была видна визуально. Тело <code>if</code> переносится на новую строку, поскольку однострочную запись труднее заметить при беглом чтении. Отрицание принадлежности записывается оператором <code>not in</code>, а не через <code>not ... in</code>: PEP 8 формулирует это правило для <code>is not</code>, а линтеры распространяют его и на <code>in</code>. Сравнение принято записывать в естественном порядке, с проверяемой переменной слева от значения. PEP 8 прямо этого не оговаривает, однако обратный порядок, так называемые условия Йоды, в Python не нужен: в C он защищает от случайного присваивания <code>if (x = 5)</code>, а в Python присваивание <code>=</code> внутри условия является синтаксической ошибкой.</p>
-<pre><code class="language-python">exp = -1.05
+<pre><code class="language-python">item_value, item_count, offset = 12, 4, 2
+x, y, bar = 3, 4, True
+method, key, d = 'sha256', 'voltage', {}
+exp = -1.05
 value = (item_value / item_count) * offset / exp
 hypot2 = x*x + y*y
 

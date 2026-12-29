@@ -706,7 +706,8 @@ $ python3 fetch.py
 <pre><code class="language-python">"""Журнал запусков установки: REST-сервис на FastAPI поверх SQLite."""
 import sqlite3
 
-from fastapi import FastAPI, HTTPException, Response
+from typing import Annotated
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Журнал запусков")
@@ -724,12 +725,14 @@ def sql(query, args=()):
         con.close()
 
 
-sql("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, energy REAL, current REAL)")
+sql("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "energy REAL NOT NULL, current REAL NOT NULL)")
+RunId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
 class Run(BaseModel):
-    energy: float = Field(gt=0, description="энергия пучка, МэВ")
-    current: float = Field(ge=0, description="ток пучка, мА")
+    energy: float = Field(gt=0, allow_inf_nan=False, description="энергия пучка, МэВ")
+    current: float = Field(ge=0, allow_inf_nan=False, description="ток пучка, мА")
 
 
 def as_dict(r):
@@ -743,21 +746,22 @@ def create(run: Run):
 
 
 @app.get("/runs")
-def runs(min_energy: float = 0):
-    rows, _, _ = sql("SELECT * FROM runs WHERE energy &gt;= ?", (min_energy,))
+def runs(min_energy: float = Query(default=0, ge=0, allow_inf_nan=False)):
+    rows, _, _ = sql("SELECT id, energy, current FROM runs WHERE energy &gt;= ? ORDER BY id",
+                     (min_energy,))
     return [as_dict(r) for r in rows]
 
 
 @app.get("/runs/{run_id}")
-def one(run_id: int):
-    rows, _, _ = sql("SELECT * FROM runs WHERE id = ?", (run_id,))
+def one(run_id: RunId):
+    rows, _, _ = sql("SELECT id, energy, current FROM runs WHERE id = ?", (run_id,))
     if not rows:
         raise HTTPException(404, "нет такого запуска")
     return as_dict(rows[0])
 
 
 @app.put("/runs/{run_id}")
-def replace(run_id: int, run: Run):
+def replace(run_id: RunId, run: Run):
     _, _, n = sql("UPDATE runs SET energy = ?, current = ? WHERE id = ?", (run.energy, run.current, run_id))
     if n == 0:
         raise HTTPException(404, "нет такого запуска")
@@ -765,13 +769,14 @@ def replace(run_id: int, run: Run):
 
 
 @app.delete("/runs/{run_id}", status_code=204)
-def delete(run_id: int):
+def delete(run_id: RunId):
     _, _, n = sql("DELETE FROM runs WHERE id = ?", (run_id,))
     if n == 0:
         raise HTTPException(404, "нет такого запуска")
     return Response(status_code=204)
 </code></pre>
-<p>Каждая операция с базой открывает своё соединение SQLite и выполняет запрос в рамках отдельной транзакции: блок <code>with con</code> фиксирует её при успехе и откатывает при исключении. Обычные, не асинхронные, обработчики FastAPI выполняет в пуле потоков, поэтому отдельное соединение на каждый запрос безопасно и при параллельных запросах. Приложение запускает сервер ASGI uvicorn; аргумент <code>app:app</code> означает объект <code>app</code> из модуля <code>app.py</code>. Проверим сервис из <code>curl</code>; переменные <code>U</code> и <code>J</code> сокращают команды.</p>
+<p>У каждого запроса своё соединение с SQLite. Для записи <code>with con</code> фиксирует открытую транзакцию при успехе и откатывает при исключении. Само соединение закрывается в <code>finally</code>. Синхронные обработчики FastAPI выполняются в пуле потоков. Соединения между потоками не передаются, но несколько записей могут конкурировать за блокировку. <code>AUTOINCREMENT</code> нужен здесь, чтобы выданный ранее номер удалённого запуска не достался новому запуску.</p>
+<p>Сохраните программу как <code>app.py</code> в отдельном каталоге. При первом запуске она создаст <code>runs.db</code>. Приведённые ниже идентификаторы соответствуют изначально пустой таблице. Уже существующую таблицу команда <code>CREATE TABLE IF NOT EXISTS</code> не изменит. В команде запуска ASGI-сервера Uvicorn запись <code>app:app</code> означает объект <code>app</code> из модуля <code>app.py</code>. Проверим сервис из <code>curl</code>. Переменные <code>U</code> и <code>J</code> сокращают команды.</p>
 <pre><code class="language-bash">$ uvicorn app:app --port 8000 &gt;uv.log 2&gt;&amp;1 &amp;
 $ U=localhost:8000/runs; J='Content-Type: application/json'
 $ curl -s -X POST $U -H "$J" -d '{"energy": 2.0, "current": 100}'; echo

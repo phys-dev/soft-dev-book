@@ -287,12 +287,17 @@ print(p._asdict()) # {'x': 10, 'y': 20}
 <ol>
 <li>
 <p><strong>Удаление дубликатов из списка.</strong></p>
-<pre><code class="language-python">unique_list = list(set(duplicated_list))
+<pre><code class="language-python">duplicated_list = [3, 1, 3, 2, 1]
+unique = set(duplicated_list)             # порядок не задан
+in_order = list(dict.fromkeys(duplicated_list))
+assert in_order == [3, 1, 2]
 </code></pre>
 </li>
 <li>
-<p><strong>Подсчёт элементов, встречающихся сразу в двух коллекциях.</strong></p>
-<pre><code class="language-python">common = set(list1) &amp; set(list2)
+<p><strong>Подсчёт различных элементов, общих для двух коллекций.</strong></p>
+<pre><code class="language-python">list1, list2 = [1, 1, 2, 3], [2, 3, 3, 4]
+common = set(list1) &amp; set(list2)
+print(len(common))  # 2
 </code></pre>
 </li>
 <li>
