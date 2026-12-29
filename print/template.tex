@@ -111,7 +111,17 @@ $highlighting-macros$
 \DefineVerbatimEnvironment{verbatim}{Verbatim}%
   {fontsize=\footnotesize,xleftmargin=3mm,breaklines,breakanywhere,
    breaksymbolleft={}}
-\renewenvironment{Shaded}{\begin{snugshade}}{\end{snugshade}}
+%% В новых версиях fvextra фон наносится построчно. Длинный листинг
+%% можно разорвать перед сноской без переполнения страницы.
+\ifcsname KV@FV@bgcolorpadding\endcsname
+  \renewenvironment{Shaded}{%
+    \setlength{\topsep}{2pt plus 1pt minus 1pt}%
+    \setlength{\partopsep}{0pt}%
+    \fvset{bgcolor=shadecolor,bgcolorpadding=2pt}%
+  }{}
+\else
+  \renewenvironment{Shaded}{\begin{snugshade}}{\end{snugshade}}
+\fi
 \setlength{\FrameSep}{1.5pt}
 \setlength{\OuterFrameSep}{1.5pt}
 
@@ -119,7 +129,7 @@ $highlighting-macros$
 \setlist{nosep,leftmargin=5mm,topsep=2pt,partopsep=0pt}
 \captionsetup{font=small,skip=4pt}
 %% Картинки вписываем в полосу набора: не шире 92% строки
-%% и не выше 42% полосы, чтобы иллюстрация не занимала страницу целиком.
+%% и не выше 30% полосы, чтобы иллюстрация не занимала страницу целиком.
 \setkeys{Gin}{width=0.92\linewidth,height=0.30\textheight,keepaspectratio}
 
 %% \pandocbounded — макрос pandoc 3.x, масштабирует картинку под полосу

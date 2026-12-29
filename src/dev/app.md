@@ -104,7 +104,7 @@ def parse_args() -> argparse.Namespace:
     """Разбирает аргументы командной строки."""
     parser = argparse.ArgumentParser(
         prog="beamtool",
-        description="Обработка осциллограмм: базовая линия, пик, заряд.",
+        description="Обработка осциллограмм: базовая линия, пик, площадь.",
     )
     parser.add_argument(
         "--input", type=Path, required=True,
@@ -128,13 +128,21 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     """Точка входа приложения."""
     args = parse_args()
-    time, voltage = np.loadtxt(
-        args.input, delimiter=",", skiprows=1, unpack=True)
+    if args.output.exists() and args.input.samefile(args.output):
+        raise SystemExit("Входной и выходной файлы должны различаться")
+    samples = np.loadtxt(args.input, delimiter=",", skiprows=1, ndmin=2)
+    if samples.shape[1] != 2 or not np.isfinite(samples).all():
+        raise SystemExit("Нужны два столбца конечных чисел: time, voltage")
+    time, voltage = samples.T
+    if not 0 < args.baseline_points < time.size:
+        raise SystemExit("После участка базовой линии должны остаться точки сигнала")
+    if not np.all(np.diff(time) > 0):
+        raise SystemExit("Время должно строго возрастать")
 
-    # Базовая линия — среднее по первым точкам до прихода сигнала.
-    baseline = voltage[:args.baseline_points].mean()
-    signal = voltage - baseline
-    peak_index = int(np.argmax(signal))
+    # Первые точки относятся к участку до прихода сигнала.
+    n = args.baseline_points
+    signal = voltage - voltage[:n].mean()
+    peak_index = n + int(np.argmax(signal[n:]))
     area = float(np.trapezoid(signal, time))
 
     np.savetxt(
@@ -142,6 +150,7 @@ def main() -> None:
         [[time[peak_index], signal[peak_index], area]],
         delimiter=",",
         header="peak_time,peak_voltage,area",
+        comments="",
     )
 
     if args.plot:
@@ -155,7 +164,40 @@ if __name__ == "__main__":
     main()
 ```
 
-Запуск: `python -m beamtool.cli --input shot_042.csv --output results.csv --plot`. Команда заработает после установки пакета в окружение (`pip install -e .`, см. раздел про упаковку); до установки при src-layout запуск осуществляется командой `PYTHONPATH=src python -m beamtool.cli …`. Дополнительно предоставляется `--help`: argparse самостоятельно генерирует справку, проверяет обязательные аргументы и приводит типы к объявленным. Пользователю не требуется открывать код, а значит, он не сможет случайно его повредить.
+Сохраните программу в `src/beamtool/cli.py`. Для параметра `--plot` нужен ещё модуль `src/beamtool/plotting.py`.
+
+```python
+def show_signal(time, signal, peak_index):
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    ax.plot(time, signal)
+    ax.plot(time[peak_index], signal[peak_index], "o", label="Пик")
+    ax.set(xlabel="Время, с", ylabel="Напряжение, В")
+    ax.legend()
+    plt.show()
+```
+
+Для проверки запишите в `shot_042.csv` пять точек, первые две из них — до прихода сигнала.
+
+```text
+time,voltage
+0,1.0
+0.001,1.0
+0.002,2.0
+0.003,3.0
+0.004,1.0
+```
+
+После установки пакета (`pip install -e .`, см. раздел про упаковку) выполните команду.
+
+```bash
+python -m beamtool.cli --input shot_042.csv --output results.csv --baseline-points 2 --plot
+```
+
+При работе без дисплея опустите `--plot`. До установки пакета к команде в Linux можно приписать слева `PYTHONPATH=src`. Список параметров даёт `python -m beamtool.cli --help`.
+
+В `results.csv` ожидаются время максимума 0,003 с, высота пика 2 В и интеграл 0,003 В·с. Если на входе напряжение на сопротивлении \\(R\\), заряд равен \\(\int U(t)\thinspace{}dt/R\\) при условии, что через это сопротивление течёт весь измеряемый ток. Для другого датчика понадобится его передаточная характеристика.
 
 Для интерфейсов с подкомандами (как `git commit`, `git push`) существуют сторонние библиотеки [click](https://click.palletsprojects.com/) и [typer](https://typer.tiangolo.com/), решающие ту же задачу декораторами и аннотациями типов. Однако argparse из стандартной библиотеки достаточно на долгое время, и он всегда доступен.
 
@@ -249,11 +291,14 @@ class BeamtoolError(Exception):
 
 
 class InvalidSignalError(BeamtoolError):
-    """Сигнал не пригоден для обработки."""
+    """Сигнал непригоден для обработки."""
 
 
 def find_peak(signal: np.ndarray) -> int:
     """Возвращает индекс максимума сигнала."""
+    if signal.ndim != 1:
+        raise InvalidSignalError("ожидается одномерная осциллограмма")
+
     if signal.size == 0:
         raise InvalidSignalError("пустой сигнал")
     if not np.all(np.isfinite(signal)):
@@ -285,13 +330,15 @@ except Exception:
 ```python
 # src/beamtool/physics.py
 
+from math import isfinite
+
 ELECTRON_REST_ENERGY_MEV = 0.511
 
 
 def lorentz_gamma(kinetic_energy_mev: float) -> float:
     """Возвращает лоренц-фактор по кинетической энергии электрона."""
-    if kinetic_energy_mev < 0:
-        raise ValueError("кинетическая энергия отрицательна")
+    if not isfinite(kinetic_energy_mev) or kinetic_energy_mev < 0:
+        raise ValueError("ожидается конечная неотрицательная энергия")
     return 1.0 + kinetic_energy_mev / ELECTRON_REST_ENERGY_MEV
 ```
 
@@ -314,12 +361,13 @@ def test_gamma_one_mev():
     assert lorentz_gamma(1.0) == pytest.approx(2.9569, abs=1e-4)
 
 
-def test_negative_energy_rejected():
+@pytest.mark.parametrize("energy", [-1.0, float("nan"), float("inf")])
+def test_bad_energy_rejected(energy):
     with pytest.raises(ValueError):
-        lorentz_gamma(-1.0)
+        lorentz_gamma(energy)
 ```
 
-Команда `pytest` в корне проекта самостоятельно находит и выполняет все тесты. Сравнивать float через `==` нельзя из-за ошибок округления в последних знаках; `pytest.approx` сравнивает с заданным допуском, абсолютным (`abs=`) или относительным (`rel=`).
+После установки пакета и `pytest` в одно окружение запустите `python -m pytest` в корне проекта. Для приближённых вычислений задайте допуск с учётом задачи. Функция `pytest.approx` принимает абсолютный допуск (`abs=`) и относительный (`rel=`). Точное сравнение уместно, если результат должен совпадать точно.
 
 В первую очередь тестируют функции-формулы на входах с известным ответом (аналитические пределы, симметрии, законы сохранения), парсеры форматов данных на файлах-образцах из `tests/data/`, граничные случаи (пустой сигнал, один отсчёт, отрицательная энергия). Для численных методов решатель прогоняют на упрощённой задаче с аналитическим решением и сравнивают результаты.
 
@@ -328,10 +376,16 @@ def test_negative_energy_rejected():
 Аннотации типов присутствовали во всех примерах выше:
 
 ```python
+import numpy as np
+
+
 def rebin(spectrum: np.ndarray, factor: int = 2) -> np.ndarray:
-    """Огрубляет спектр, суммируя соседние каналы."""
-    n_bins = spectrum.size // factor * factor
-    return spectrum[:n_bins].reshape(-1, factor).sum(axis=1)
+    """Объединяет полные группы соседних каналов без потери отсчётов."""
+    if isinstance(factor, bool) or not isinstance(factor, (int, np.integer)) or factor <= 0:
+        raise ValueError("размер группы должен быть положительным целым")
+    if spectrum.ndim != 1 or spectrum.size % int(factor):
+        raise ValueError("нужен одномерный спектр из целого числа групп")
+    return spectrum.reshape(-1, int(factor)).sum(axis=1)
 ```
 
 Во время выполнения Python их не проверяет: аннотации представляют собой документацию, читаемую машиной. Редактор подсказывает атрибуты и обнаруживает опечатки, а статический анализатор [mypy](https://mypy.readthedocs.io/) командой `mypy src/` находит несоответствия до запуска: в одном месте передан `str` вместо `Path`, в другом функция может вернуть `None`, а вызывающий код об этом не знает. Аннотировать имеет смысл хотя бы функции публичного интерфейса пакета, а mypy добавить в CI рядом с линтерами.

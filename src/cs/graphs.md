@@ -90,16 +90,22 @@ def add_edge_list(graph, u, v, directed=False):
 
 Из текущей вершины обход уходит как можно дальше вглубь, а когда идти больше некуда, возвращается и пробует другое направление. Это тот же обход в глубину, что и на деревьях, только с проверкой на повторное посещение.
 
+В следующих функциях `graph` — словарь списков смежности. Ключ для вершины, из которой нет исходящих рёбер, можно опустить. Для воспроизводимого вывода примем, что номера вершин можно сравнивать между собой.
+
 ```python
-def dfs_recursive(graph, vertex, visited=None):
-    """Рекурсивный обход в глубину. Возвращает вершины в порядке обхода."""
-    if visited is None:
-        visited = set()
-    visited.add(vertex)
-    order = [vertex]
-    for neighbour in sorted(graph[vertex]):
-        if neighbour not in visited:
-            order.extend(dfs_recursive(graph, neighbour, visited))
+def dfs_recursive(graph, vertex):
+    """Вершины, достижимые из vertex, в порядке обхода в глубину."""
+    visited = set()
+    order = []
+
+    def visit(v):
+        visited.add(v)
+        order.append(v)
+        for neighbour in sorted(graph.get(v, ())):
+            if neighbour not in visited:
+                visit(neighbour)
+
+    visit(vertex)
     return order
 ```
 
@@ -118,7 +124,7 @@ def dfs_iterative(graph, start):
         visited.add(vertex)
         order.append(vertex)
         # соседей кладём в обратном порядке, чтобы снимать по возрастанию
-        for neighbour in sorted(graph[vertex], reverse=True):
+        for neighbour in sorted(graph.get(vertex, ()), reverse=True):
             if neighbour not in visited:
                 stack.append(neighbour)
     return order
@@ -141,7 +147,7 @@ def bfs(graph, start):
     while queue:
         vertex = queue.popleft()          # берём из начала очереди
         order.append(vertex)
-        for neighbour in sorted(graph[vertex]):
+        for neighbour in sorted(graph.get(vertex, ())):
             if neighbour not in visited:
                 visited.add(neighbour)    # помечаем сразу при добавлении
                 queue.append(neighbour)
@@ -164,6 +170,8 @@ def bfs(graph, start):
 В невзвешенном графе кратчайший путь находит BFS, попутно запоминая расстояние и предка каждой вершины.
 
 ```python
+from collections import deque
+
 def bfs_shortest_paths(graph, start):
     """Расстояния (в рёбрах) и предки на кратчайших путях от start."""
     dist = {start: 0}
@@ -171,7 +179,7 @@ def bfs_shortest_paths(graph, start):
     queue = deque([start])
     while queue:
         vertex = queue.popleft()
-        for neighbour in graph[vertex]:
+        for neighbour in graph.get(vertex, ()):
             if neighbour not in dist:
                 dist[neighbour] = dist[vertex] + 1
                 parent[neighbour] = vertex
@@ -185,6 +193,7 @@ def bfs_shortest_paths(graph, start):
 
 ```python
 import heapq
+from itertools import count
 
 def dijkstra(graph, start):
     """Кратчайшие расстояния во взвешенном графе с неотрицательными весами.
@@ -192,20 +201,25 @@ def dijkstra(graph, start):
     graph — список смежности вида {вершина: [(сосед, вес), ...]}.
     """
     dist = {start: 0}
-    heap = [(0, start)]           # приоритетная очередь (расстояние, вершина)
+    serial = count()
+    heap = [(0, next(serial), start)]
     while heap:
-        d, vertex = heapq.heappop(heap)
+        d, _, vertex = heapq.heappop(heap)
         if d > dist.get(vertex, float("inf")):
             continue              # устаревшая запись, вершина уже обработана
-        for neighbour, weight in graph[vertex]:
+        for neighbour, weight in graph.get(vertex, ()):
+            if weight < 0:
+                raise ValueError("Алгоритм Дейкстры требует неотрицательных весов")
             new_dist = d + weight
             if new_dist < dist.get(neighbour, float("inf")):
                 dist[neighbour] = new_dist
-                heapq.heappush(heap, (new_dist, neighbour))
+                heapq.heappush(heap, (new_dist, next(serial), neighbour))
     return dist
 ```
 
-Куча, рассмотренная в главе про [деревья](./trees.md), обеспечивает сложность \\( O(m \log n) \\). Приведённая реализация не уменьшает ключ записи, уже лежащей в куче, а кладёт в кучу новую запись; устаревшая запись, расстояние в которой больше текущей оценки, при извлечении пропускается. Веса обязаны быть неотрицательными: иначе вершина, уже снятая с кучи, может получить лучшую оценку, и оценка сложности перестаёт выполняться; для графов с отрицательными рёбрами применяют алгоритм Беллмана — Форда, который требует \\( O(nm) \\) и обнаруживает циклы отрицательного веса.
+В [куче](./trees.md) храним расстояние, номер записи и вершину. При равных расстояниях Python сравнит уникальные номера. Поэтому вершинами могут быть даже объекты без операции `<`. После улучшения расстояния добавляется новая запись, устаревшие отбрасываются при извлечении. Для простого графа получаем верхнюю оценку \\(O((n+m)\log n)\\). В куче может накопиться \\(O(m)\\) записей.
+
+Все веса должны быть неотрицательными. Функция проверяет веса тех рёбер, которые встретила при обходе из `start`. При отрицательных весах можно применить алгоритм Беллмана — Форда за \\(O(nm)\\). Он обнаруживает циклы отрицательного веса, достижимые из стартовой вершины.
 
 ## Топологическая сортировка
 
@@ -222,7 +236,9 @@ def topological_sort(graph, vertices):
 
     def visit(vertex):
         color[vertex] = GRAY
-        for neighbour in graph[vertex]:
+        for neighbour in graph.get(vertex, ()):
+            if neighbour not in color:
+                raise ValueError(f"Вершина {neighbour} отсутствует в vertices")
             if color[neighbour] == GRAY:      # вершина на текущем пути
                 raise ValueError(f"цикл через вершину {neighbour}")
             if color[neighbour] == WHITE:
@@ -230,7 +246,7 @@ def topological_sort(graph, vertices):
         color[vertex] = BLACK
         order.append(vertex)      # добавляем на выходе из вершины
 
-    for vertex in vertices:
+    for vertex in color:
         if color[vertex] == WHITE:
             visit(vertex)
     return order[::-1]            # разворачиваем
@@ -494,7 +510,7 @@ while queue:
 print(*order)
 ```
 
-**Сложность.** Та же, что и у DFS: \\( O(n + m) \\) по времени и памяти. Коды двух обходов различаются контейнером, порядком перебора соседей и моментом пометки вершины.
+**Сложность.** После подготовки списков смежности BFS работает за \\(O(n+m)\\). В данном листинге есть ещё сортировка соседей. Для простого графа общая верхняя оценка времени равна \\(O(n+m\log n)\\), памяти — \\(O(n+m)\\).
 
 ### Задача 5. Компоненты связности
 

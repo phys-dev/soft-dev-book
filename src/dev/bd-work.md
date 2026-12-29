@@ -2,7 +2,9 @@
 
 В настоящей главе рассматривается работа с базами данных из программ и их эксплуатация. Глава продолжает главу [«Базы данных»](./bd.md), где изложены назначение СУБД, реляционная модель, язык SQL и индексы, и использует её сквозной пример — журнал измерений `lab.db`, который заполняет скрипт `make_lab.py`, — а также сервер PostgreSQL в контейнере `pg`, запущенный там же вместе с псевдонимом `psql`. Последовательно рассматриваются драйверы `sqlite3` и psycopg и защита от SQL-инъекций, транзакции и одновременный доступ, выбор между SQLite, PostgreSQL и MySQL, ORM SQLAlchemy, резервные копии, репликация, масштабирование и мониторинг, нереляционные хранилища и выбор СУБД, затем учебный сервис в четырёх хранилищах, связка баз данных с pandas и порядок перехода лаборатории от файлов к базе. Опыты главы продолжают опыты главы «Базы данных»: журнал содержит построенные там индексы и статистику, а в PostgreSQL лежит таблица `measurements` из опыта с `EXPLAIN ANALYZE`.
 
-Листинги главы выполнены на той же машине, что и листинги главы «Базы данных», — виртуальной машине под Python 3.12 со встроенной библиотекой SQLite 3.45, SQLAlchemy 2.1, psycopg 3.3, pandas 3.0 и Flask 3.1, на которой записаны демонстрации лекции «Базы данных»; PostgreSQL 17 и Redis 8 работали на ней в контейнерах Docker. Консоли `sqlite3` на машине нет, и запросы к SQLite выполнены модулем `sqlite3` из Python. Времена выполнения зависят от машины и меняются от запуска к запуску, тогда как планы запросов, числа строк и значения воспроизводятся.
+Для опытов нужен отдельный каталог и только учебные экземпляры серверов. В упражнениях по резервному копированию и восстановлению есть команды удаления таблиц. Перед запуском проверьте, к какому экземпляру подключены. Для нескольких вариантов одного сервиса ниже создавайте отдельные файлы программы.
+
+Листинги главы выполнены на той же машине, что и листинги главы «Базы данных», — виртуальной машине под Python 3.12 со встроенной библиотекой SQLite 3.45, SQLAlchemy 2.1, psycopg 3.3, pandas 3.0 и Flask 3.1, на которой записаны демонстрации лекции «Базы данных»; PostgreSQL 17 и Redis 8 работали на ней в контейнерах Docker. Консоли `sqlite3` на машине нет, и запросы к SQLite выполнены модулем `sqlite3` из Python. Времена выполнения зависят от машины. При другой версии СУБД, сборке или статистике таблиц может измениться и план запроса. Для проверки результата сравнивайте состав и число строк.
 
 ## Тот же SQL из Python
 
@@ -84,8 +86,7 @@ DSN = "host=127.0.0.1 user=postgres password=lab"
 points = [(7, "BPM01", i / 100, round(0.16 + 1e-4 * i, 4)) for i in range(5000)]
 
 with psycopg.connect(DSN) as conn:          # при выходе: COMMIT и закрытие
-    conn.execute("DROP TABLE IF EXISTS points")
-    conn.execute("CREATE TABLE points (run_id int, channel text, t float8, value float8)")
+    conn.execute("CREATE TEMP TABLE points (run_id int, channel text, t float8, value float8)")
     with conn.cursor().copy(
         "COPY points (run_id, channel, t, value) FROM STDIN"
     ) as copy:
@@ -138,6 +139,7 @@ print(f"новое соединение  {per_query(new_connection):6.2f} мс �
 print(f"одно соединение   {per_query(lambda: conn.execute('SELECT 1').fetchone()):6.2f} мс на запрос")
 print(f"пул соединений    {per_query(from_pool):6.2f} мс на запрос")
 pool.close()
+conn.close()
 ```
 
     новое соединение    3.15 мс на запрос
@@ -220,7 +222,7 @@ $ python3 inject.py --script "'; DROP TABLE measurements; --"
 
 **Транзакция** представляет собой группу запросов, выполняемую как единое целое: применяются либо все, либо ни один. Её гарантии описывает аббревиатура **ACID**. Атомарность (atomicity) означает неделимость транзакции: сбой, случившийся на середине, откатывает всё сделанное. Согласованность (consistency) требует, чтобы база переходила из одного корректного состояния в другое, не нарушая ограничений — ключей, `NOT NULL`, `UNIQUE`. Изолированность (isolation) скрывает от параллельных транзакций промежуточные состояния друг друга; насколько строго, задаёт уровень изоляции, рассматриваемый ниже. Долговечность (durability) означает, что подтверждённые командой `COMMIT` изменения сохранятся и после сбоя. Проверьте, какую гарантию дают выбранные настройки. Например, в режиме WAL при `synchronous=FULL` SQLite синхронизирует журнал после каждой фиксации. При `synchronous=NORMAL` база останется согласованной, но при отключении питания можно потерять последние подтверждённые изменения.
 
-Заход и снятые в нём точки необходимо записывать в базу вместе: заход без точек и точки без захода одинаково бессмысленны.
+В опыте сохраняем **завершённый** заход вместе с его измерениями. Начатый заход без точек допустим в схеме журнала, примером служит заход 41. Для демонстрации возьмём отдельное соединение с обычным управлением транзакциями `sqlite3` и без других незавершённых операций.
 
 ```python
 import sqlite3
@@ -228,27 +230,34 @@ import sqlite3
 
 def save_run(con, run_row, points):
     """Сохраняет заход и все его измерения одной транзакцией."""
-    cur = con.cursor()
+    if con.in_transaction or con.isolation_level is None or getattr(con, "autocommit", None) is True:
+        raise ValueError("Нужно свободное соединение с обычным управлением транзакциями")
     try:
-        cur.execute("INSERT INTO runs (experiment_id, run_number, energy_mev, started_at) "
-                    "VALUES (?, ?, ?, ?)", run_row)       # неявно открывает транзакцию
+        cur = con.execute("INSERT INTO runs (experiment_id, run_number, energy_mev, started_at) "
+                          "VALUES (?, ?, ?, ?)", run_row)
         run_id = cur.lastrowid
-        cur.executemany("INSERT INTO measurements (run_id, channel, t, value) "
-                        "VALUES (?, ?, ?, ?)", [(run_id, ch, t, v) for ch, t, v in points])
+        con.executemany("INSERT INTO measurements (run_id, channel, t, value) "
+                        "VALUES (?, ?, ?, ?)", ((run_id, ch, t, v) for ch, t, v in points))
         con.commit()
-    except sqlite3.Error:
+    except BaseException:   # в том числе ошибка чтения точек или прерывание
         con.rollback()
         raise
 ```
 
-В примере используется традиционный режим управления транзакциями `sqlite3`. При обычном значении `isolation_level` первый `INSERT` открывает транзакцию, `commit` её фиксирует, `rollback` откатывает. Явные вызовы можно заменить блоком `with con:`. При успешном выходе он фиксирует открытую транзакцию, при исключении откатывает её. Сам вход в блок транзакцию не открывает, а выход из блока не закрывает соединение.
+В примере используется традиционный режим управления транзакциями `sqlite3` (`LEGACY_TRANSACTION_CONTROL` в Python 3.12 и новее). Первый `INSERT` открывает транзакцию, `commit` её фиксирует, `rollback` откатывает. Заход и первые точки уже могут попасть в открытую транзакцию, когда чтение следующей точки завершится исключением Python. Поэтому после отката повторно возбуждаем исходное исключение независимо от его типа. Явные вызовы можно заменить блоком `with con:`. При успешном выходе он фиксирует открытую транзакцию, при исключении откатывает её. Сам вход в блок транзакцию не открывает, а выход из блока не закрывает соединение.
 
 Начиная с Python 3.12 поведение можно выбирать параметром `autocommit`. При `autocommit=True` блок `with con:` не объединит два запроса в транзакцию. Если первый `INSERT` уже зафиксирован и второй завершился ошибкой, строка захода останется в базе. При `autocommit=False` модуль поддерживает открытую транзакцию и после `commit` или `rollback` сразу открывает следующую.
 
-Проверим функцию на журнале.
+Настройте `PRAGMA foreign_keys = ON` до открытия транзакции. Внутри неё эта команда не меняет режим. Например, в Python 3.12 и новее можно подключиться с `autocommit=True`, включить проверку, убедиться, что `PRAGMA foreign_keys` возвращает 1, и затем присвоить `con.autocommit = False`. В таком режиме завершением транзакции управляет вызывающий код.
+
+Проверим функцию на копии журнала в памяти. После опыта исходные 41 заход и миллион точек останутся на месте.
 
 ```python
-con = sqlite3.connect("lab.db")
+from contextlib import closing
+
+con = sqlite3.connect(":memory:")
+with closing(sqlite3.connect("file:lab.db?mode=ro", uri=True)) as src:
+    src.backup(con)
 con.execute("PRAGMA foreign_keys = ON")
 count = "SELECT (SELECT count(*) FROM runs), (SELECT count(*) FROM measurements)"
 print("до:          ", con.execute(count).fetchone())
@@ -270,6 +279,7 @@ except sqlite3.IntegrityError as e:
     print("with con:    ", e)
 print("после 44:    ", con.execute(count).fetchone(), "| соединение открыто:",
       con.execute("SELECT 1").fetchone() == (1,))
+con.close()
 ```
 
     до:           (41, 1000000)
@@ -285,7 +295,7 @@ print("после 44:    ", con.execute(count).fetchone(), "| соединени
 
 ```python
 """Цена фиксации: 1000 точек четырьмя способами (SQLite, режим журнала по умолчанию)."""
-import os
+from tempfile import TemporaryDirectory
 import sqlite3
 import sys
 import time
@@ -296,10 +306,7 @@ ROWS = [(1, "BPM01", i / 10, 0.4 + i * 1e-4) for i in range(N)]
 INSERT = "INSERT INTO m VALUES (?, ?, ?, ?)"
 
 
-def fresh(path="bulk.db"):
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        if os.path.exists(path + suffix):
-            os.remove(path + suffix)
+def fresh(path):
     con = sqlite3.connect(path, isolation_level=None)  # автофиксация каждого оператора
     con.execute(SCHEMA)
     return con
@@ -324,7 +331,10 @@ def executemany(con):
 
 
 def multi_values(con):
-    step = 32766 // 4                     # предел числа параметров в одном запросе
+    limit = con.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)
+    step = min(8191, limit // 4)          # четыре параметра на строку
+    if step == 0:
+        raise ValueError("Слишком мало параметров даже для одной строки")
     for k in range(0, N, step):
         chunk = ROWS[k:k + step]
         sql = "INSERT INTO m VALUES " + ", ".join(["(?, ?, ?, ?)"] * len(chunk))
@@ -332,14 +342,17 @@ def multi_values(con):
 
 
 print(f"SQLite {sqlite3.sqlite_version}, {N} строк")
-for func in (commit_each, one_transaction, executemany, multi_values):
-    con = fresh()
-    start = time.perf_counter()
-    func(con)
-    elapsed = time.perf_counter() - start
-    count = con.execute("SELECT count(*) FROM m").fetchone()[0]
-    con.close()
-    print(f"{func.__name__:16s} {elapsed * 1000:9.1f} мс  ({count} строк)")
+with TemporaryDirectory() as work:
+    for func in (commit_each, one_transaction, executemany, multi_values):
+        con = fresh(f"{work}/{func.__name__}.db")
+        try:
+            start = time.perf_counter()
+            func(con)
+            elapsed = time.perf_counter() - start
+            count = con.execute("SELECT count(*) FROM m").fetchone()[0]
+        finally:
+            con.close()
+        print(f"{func.__name__:16s} {elapsed * 1000:9.1f} мс  ({count} строк)")
 ```
 
     SQLite 3.45.1, 1000 строк
@@ -373,24 +386,26 @@ SQLite разграничивает доступ блокировками все
 
 ```python
 """Два соединения к одной базе SQLite: блокировки в режиме журнала DELETE и в WAL."""
-import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import sqlite3
 import sys
 import time
 
-MODE = sys.argv[1]
-for f in ("locks.db", "locks.db-wal", "locks.db-shm", "locks.db-journal"):
-    if os.path.exists(f):
-        os.remove(f)
-setup = sqlite3.connect("locks.db")
+MODE = sys.argv[1].lower()
+if MODE not in ("delete", "wal"):
+    raise SystemExit("Укажите delete или wal")
+work = TemporaryDirectory()
+path = Path(work.name) / "locks.db"
+setup = sqlite3.connect(path)
 mode = setup.execute(f"PRAGMA journal_mode={MODE}").fetchone()[0]
 setup.execute("CREATE TABLE m (run_id INTEGER, value REAL)")
 setup.execute("INSERT INTO m VALUES (1, 0.41)")
 setup.commit()
 setup.close()
 # isolation_level=None: транзакции открываются и завершаются явно
-a = sqlite3.connect("locks.db", isolation_level=None, timeout=0.5)   # пишет
-b = sqlite3.connect("locks.db", isolation_level=None, timeout=0.5)   # читает
+a = sqlite3.connect(path, isolation_level=None, timeout=0.5)   # пишет
+b = sqlite3.connect(path, isolation_level=None, timeout=0.5)   # читает
 
 
 def rows(con):
@@ -423,7 +438,10 @@ if a.in_transaction:
     print(f"6. B: COMMIT; A: повторный COMMIT   {attempt(a, 'COMMIT')}, B видит {rows(b)}")
 else:
     print(f"6. B: COMMIT                        B видит {rows(b)}")
-print("файлы:", " ".join(sorted(f for f in os.listdir(".") if f.startswith("locks.db"))))
+print("файлы:", " ".join(sorted(f.name for f in path.parent.iterdir())))
+a.close()
+b.close()
+work.cleanup()
 ```
 
 ```bash
@@ -461,15 +479,16 @@ import sys
 
 import psycopg
 
-LEVEL = sys.argv[1]                        # READ COMMITTED или REPEATABLE READ
+LEVEL = sys.argv[1].upper()
+if LEVEL not in ("READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"):
+    raise SystemExit("Неизвестный уровень изоляции")
 DSN = "host=127.0.0.1 user=postgres password=lab"
-ROW = "SELECT xmin, xmax, energy FROM runs WHERE id = 1"
+ROW = "SELECT xmin, xmax, energy FROM mvcc_demo_runs WHERE id = 1"
 
 a = psycopg.connect(DSN, autocommit=True)  # A: каждая команда — своя транзакция
 b = psycopg.connect(DSN, autocommit=True)  # B: транзакция открывается явно
-a.execute("DROP TABLE IF EXISTS runs")
-a.execute("CREATE TABLE runs (id int PRIMARY KEY, energy real)")
-a.execute("INSERT INTO runs VALUES (1, 5.0)")
+a.execute("CREATE TABLE mvcc_demo_runs (id int PRIMARY KEY, energy real)")
+a.execute("INSERT INTO mvcc_demo_runs VALUES (1, 5.0)")
 
 
 def show(who, con):
@@ -480,16 +499,20 @@ def show(who, con):
 print("уровень изоляции B:", LEVEL)
 b.execute(f"BEGIN ISOLATION LEVEL {LEVEL}")
 show("B: BEGIN, SELECT", b)
-a.execute("UPDATE runs SET energy = 5.5 WHERE id = 1")
+a.execute("UPDATE mvcc_demo_runs SET energy = 5.5 WHERE id = 1")
 show("A: UPDATE зафиксирован", a)
 show("B: тот же SELECT", b)
 try:
-    b.execute("UPDATE runs SET energy = energy + 1 WHERE id = 1")
+    b.execute("UPDATE mvcc_demo_runs SET energy = energy + 1 WHERE id = 1")
     b.execute("COMMIT")
     show("B: свой UPDATE, COMMIT", b)
 except psycopg.errors.SerializationFailure as e:
     print(f"{'B: свой UPDATE':26s} {e.diag.message_primary}")
     b.execute("ROLLBACK")
+finally:
+    b.close()
+    a.execute("DROP TABLE mvcc_demo_runs")  # создана этим запуском
+    a.close()
 ```
 
 ```bash
@@ -509,7 +532,7 @@ B: свой UPDATE             could not serialize access due to concurrent upda
 
 На уровне READ COMMITTED сеанс B сначала видит версию с `xmin=747`; после того как A изменил строку и зафиксировал изменение, тот же запрос в той же транзакции B возвращает новую версию, `xmin=748` и `energy=5.5`. Это неповторяемое чтение. Собственный `UPDATE` в B прибавляет единицу к последнему зафиксированному значению, и после фиксации значение равно 6,5. На уровне REPEATABLE READ сеанс B после изменения в A продолжает видеть старую версию: `xmin=752` и `xmax=753`, то есть версия уже удалена транзакцией 753, но снимок B взят до её фиксации. Когда B пытается изменить эту строку, PostgreSQL отвечает ошибкой `could not serialize access due to concurrent update`: изменение по устаревшему снимку потеряло бы обновление из A, и транзакцию B необходимо повторить. Номера транзакций зависят от предыстории сервера и при повторе опыта будут другими.
 
-Обратная сторона многоверсионности — мёртвые версии, которые не видит уже ни один снимок. Их убирает команда `VACUUM`, обычно запускаемая автоочисткой. Долгая транзакция или забытый открытый сеанс держат старый снимок, и `VACUUM` не может удалить версии, которые этот снимок ещё видит. Покажем это на таблице из 100 000 строк с отключённой автоочисткой; число живых и мёртвых версий и размер файла считает функция `pgstattuple` одноимённого расширения:
+Обратная сторона многоверсионности — мёртвые версии, которые не видит уже ни один снимок. Их убирает команда `VACUUM`, обычно запускаемая автоочисткой. Если долгая транзакция удерживает старый снимок, `VACUUM` не может удалить версии, которые ещё видны на нём. Само по себе открытое соединение вне транзакции снимок не удерживает. Покажем это на таблице из 100 000 строк с отключённой автоочисткой; число живых и мёртвых версий и размер файла считает функция `pgstattuple` одноимённого расширения:
 
 ```python
 import psycopg
@@ -517,7 +540,7 @@ import psycopg
 DSN = "host=127.0.0.1 user=postgres password=lab"
 a = psycopg.connect(DSN, autocommit=True)
 a.execute("CREATE EXTENSION IF NOT EXISTS pgstattuple")
-a.execute("DROP TABLE IF EXISTS runs_log")
+# Опыт выполняется один раз в отдельной учебной базе.
 a.execute("CREATE TABLE runs_log (id int PRIMARY KEY, energy real) "
           "WITH (autovacuum_enabled = off)")      # автоочистка не вмешивается
 a.execute("INSERT INTO runs_log SELECT i, 5.0 FROM generate_series(1, 100000) AS i")
@@ -543,6 +566,8 @@ a.execute("VACUUM runs_log")
 state("VACUUM после COMMIT в B")
 a.execute("VACUUM FULL runs_log")
 state("VACUUM FULL")
+b.close()
+a.close()
 ```
 
     после вставки                живых 100000, мёртвых      0, файл 3.5 МиБ
@@ -572,7 +597,7 @@ state("VACUUM FULL")
 
 ## ORM: SQLAlchemy
 
-SQL в виде строк внутри Python-кода не проверяется до запуска, результаты приходят кортежами, а логика, связывающая объект с его окружением, оказывается распределённой по запросам. **ORM** (Object-Relational Mapping) отображает таблицы на классы, строки на объекты, а внешние ключи на атрибуты-связи. Стандартом де-факто в Python является [SQLAlchemy](https://docs.sqlalchemy.org/en/21/). Во второй версии модели описываются аннотациями `Mapped` и функцией `mapped_column`, запросы строятся функцией `select`, а выполняются в сеансе `Session`, который отслеживает изменённые объекты и при `commit` превращает их в `INSERT` и `UPDATE`. Пример работает с отдельной базой `orm.db`: модели описывают только часть столбцов схемы журнала, и вставка в `lab.db` нарушила бы ограничения `NOT NULL` её таблиц.
+SQL в виде строк внутри Python-кода не проверяется до запуска, результаты приходят кортежами, а логика, связывающая объект с его окружением, оказывается распределённой по запросам. **ORM** (Object-Relational Mapping) отображает таблицы на классы, строки на объекты, а внешние ключи на атрибуты-связи. Стандартом де-факто в Python является [SQLAlchemy](https://docs.sqlalchemy.org/en/21/). Во второй версии модели описываются аннотациями `Mapped` и функцией `mapped_column`, запросы строятся функцией `select`, а выполняются в сеансе `Session`, который отслеживает изменённые объекты и при `commit` превращает их в `INSERT` и `UPDATE`. Пример работает с отдельной базой в памяти: модели описывают только часть столбцов схемы журнала, и вставка в `lab.db` нарушила бы ограничения `NOT NULL` её таблиц.
 
 ```python
 import sys
@@ -608,10 +633,9 @@ class Measurement(Base):
     run: Mapped[Run] = relationship(back_populates="measurements")
 
 
-# отдельная база примера; адрес можно передать аргументом
-engine = create_engine(sys.argv[1] if len(sys.argv) > 1 else "sqlite:///orm.db")
-Base.metadata.drop_all(engine)    # пример начинается с пустой базы
-Base.metadata.create_all(engine)  # таблицы создаются по классам
+# По умолчанию — свежая база в памяти. Для опыта на сервере нужна пустая база.
+engine = create_engine(sys.argv[1] if len(sys.argv) > 1 else "sqlite://")
+Base.metadata.create_all(engine, checkfirst=False)  # конфликт имён остановит опыт
 
 with Session(engine) as session:
     # объекты вместо INSERT: связи расставляются сами
@@ -711,17 +735,23 @@ finally:
 import sqlite3
 import sys
 
-src = sqlite3.connect(sys.argv[1])
-dst = sqlite3.connect(sys.argv[2])
-src.backup(dst)                    # согласованная копия, включая страницы из -wal
-dst.close()
-src.close()
+from contextlib import closing
+from pathlib import Path
+
+source, target = map(Path, sys.argv[1:])
+uri = source.resolve().as_uri() + "?mode=ro"
+with closing(sqlite3.connect(uri, uri=True)) as src:
+    target.touch(exist_ok=False)
+    with closing(sqlite3.connect(target)) as dst:
+        src.backup(dst)             # включая подтверждённые страницы из -wal
+        if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise RuntimeError("Нарушена целостность копии")
 ```
 
 Сеанс в терминале:
 
 ```bash
-$ python3 writer.py &
+$ python3 writer.py & writer_pid=$!
 $ sleep 1; wc -c wal.db*
  4096 wal.db
 32768 wal.db-shm
@@ -734,7 +764,7 @@ $ python3 backup.py wal.db bak.db; python3 -m sqlite3 bak.db "$C"
 (500,)
 $ python3 -m sqlite3 wal.db "VACUUM INTO 'into.db'"; python3 -m sqlite3 into.db "$C"
 (500,)
-$ kill %1; sleep 1; wc -c wal.db*
+$ kill "$writer_pid"; wait "$writer_pid"; wc -c wal.db*
 20480 wal.db
 $ cp wal.db copy2.db; python3 -m sqlite3 copy2.db "$C"
 (500,)
@@ -984,13 +1014,15 @@ Redis хранит недолго живущее: кеш частых запро
 
 Код почти не меняется от варианта к варианту; меняется то, где лежат данные и во что обходится каждая операция. Сложность операций рассматривалась в главе [«Основные структуры данных»](../cs/basic-structures.md).
 
-Сервис написан на микрофреймворке [Flask](https://flask.palletsprojects.com/): декоратор `@app.route` привязывает функцию к URL и методу, объект `request` даёт доступ к параметрам и телу запроса, а словарь, возвращённый функцией, Flask отдаёт клиенту как JSON. Изменение и удаление несуществующей записи во всех вариантах отвечает кодом 404 Not Found (коды ответа HTTP рассмотрены в главе [«Веб-технологии»](./web.md)). Заголовочная часть общая для всех вариантов и далее не повторяется; варианты с базой и кешем добавляют к ней пул соединений и клиент Redis. Все четыре варианта проверены тестовым клиентом Flask 3.1 (`app.test_client()`) с PostgreSQL и Redis в контейнерах.
+Сервис написан на микрофреймворке [Flask](https://flask.palletsprojects.com/). Декоратор `@app.route` привязывает функцию к URL и методу, объект `request` даёт доступ к параметрам и телу запроса. Словарь, возвращённый функцией, Flask отдаёт клиенту как JSON. При изменении и удалении несуществующей записи сервис отвечает `404 Not Found`. [Коды ответа HTTP](./web.md) мы разбирали в главе «Веб-технологии».
+
+Начало программы общее для всех четырёх вариантов. К нему нужно добавить четыре обработчика одного хранилища. Страницы нумеруем с нуля. Для сопоставимости будем принимать в поле `data` только однострочный текст без нулевых символов. В файле номер записи совпадает с её положением, поэтому после удаления меняется у всех следующих записей. В базе идентификатор сохраняется. Файловые варианты рассчитаны на последовательные запросы одного процесса. При одновременной записи потребуется синхронизация.
 
 ```python
 import json
 import os
 
-from flask import Flask, Response, request
+from flask import Flask, Response, abort, request
 
 app = Flask(__name__)
 
@@ -998,6 +1030,36 @@ FILE_PATH = 'data.txt'
 PAGE_SIZE = 20
 ELEMENT_SIZE = 64
 FILL_CHAR = b'\0'          # заполнитель, которого нет в тексте записей
+
+
+def page_number():
+    page = request.args.get("page", "0")
+    try:
+        page = int(page)
+    except ValueError:
+        abort(400, "Номер страницы должен быть целым")
+    # Смещение файла и OFFSET должны помещаться в 64 бита со знаком.
+    if not 0 <= page <= (2**63 - 1) // (PAGE_SIZE * ELEMENT_SIZE):
+        abort(400, "Недопустимый номер страницы")
+    return page
+
+
+def read_text():
+    obj = request.get_json()
+    data = obj.get("data") if isinstance(obj, dict) else None
+    if not isinstance(data, str) or any(c in data for c in "\r\n\0"):
+        abort(400, "Ожидается однострочное поле data")
+    try:
+        data.encode("utf-8")
+    except UnicodeEncodeError:
+        abort(400, "Некорректный текст")
+    return data
+
+
+@app.before_request
+def check_id():
+    if (request.view_args or {}).get("data_id", 0) > 2**63 - 1:
+        abort(404)
 ```
 
 ### Наивное решение. GET
@@ -1005,16 +1067,16 @@ FILL_CHAR = b'\0'          # заполнитель, которого нет в 
 Самый прямолинейный вариант — обычный текстовый файл, по строке на запись; запись с символом перевода строки разорвала бы файл на две строки, поэтому вариант годится только для однострочного текста. Чтобы отдать одну страницу, приходится прочитать весь файл, а при изменении и удалении ещё и переписать его заново: \\(O(n)\\) на каждую операцию. Пустой файл создаётся при запуске, чтобы чтение до первой записи не завершалось ошибкой.
 
 ```python
-open(FILE_PATH, 'a').close()        # пустой файл, если его ещё нет
+open(FILE_PATH, 'a', encoding='utf-8').close()        # пустой файл, если его ещё нет
 
 
 @app.route('/', methods=['GET'])
 def paginated_get():
-    page = int(request.args.get('page', '0'))
+    page = page_number()
     first = page * PAGE_SIZE
     last = first + PAGE_SIZE
     result = []
-    with open(FILE_PATH, 'r') as f:
+    with open(FILE_PATH, 'r', encoding='utf-8') as f:
         for i, line in enumerate(f.readlines()[first:last]):
             result.append({'id': first + i, 'data': line.rstrip('\n')})
     return {"result": result}
@@ -1025,8 +1087,8 @@ def paginated_get():
 ```python
 @app.route('/', methods=['POST'])
 def post():
-    data = request.json['data']
-    with open(FILE_PATH, 'a') as f:
+    data = read_text()
+    with open(FILE_PATH, 'a', encoding='utf-8') as f:
         f.write(data + '\n')
     return {}, 201
 ```
@@ -1038,13 +1100,13 @@ def post():
 ```python
 @app.route('/<int:data_id>', methods=['PUT'])
 def put(data_id):
-    data = request.json['data']
-    with open(FILE_PATH, 'r') as f:
+    data = read_text()
+    with open(FILE_PATH, 'r', encoding='utf-8') as f:
         new_data = f.readlines()
     if not 0 <= data_id < len(new_data):
         return {}, 404
     new_data[data_id] = data + '\n'
-    with open(FILE_PATH, 'w') as f:
+    with open(FILE_PATH, 'w', encoding='utf-8') as f:
         f.writelines(new_data)
     return {}, 204
 ```
@@ -1054,22 +1116,25 @@ def put(data_id):
 ```python
 @app.route('/<int:data_id>', methods=['DELETE'])
 def delete(data_id):
-    with open(FILE_PATH, 'r') as f:
+    with open(FILE_PATH, 'r', encoding='utf-8') as f:
         new_data = f.readlines()
     if not 0 <= data_id < len(new_data):
         return {}, 404
     del new_data[data_id]
-    with open(FILE_PATH, 'w') as f:
+    with open(FILE_PATH, 'w', encoding='utf-8') as f:
         f.writelines(new_data)
     return {}, 204
 ```
 
 ### Фиксированные записи. GET
 
-Если отвести каждой записи одинаковое число байт, файл превращается в массив, и нужная запись читается сразу, переходом к её смещению через `seek()`. Зато удаление дорожает: хвост файла за ней приходится сдвигать вручную. Запись, длинная для отведённых 64 байт, сдвинула бы все последующие, поэтому вставка и изменение проверяют длину и отвечают 400 Bad Request. Заполнитель — нулевой байт: в отличие от пробела, он не встречается в тексте и не срезается вместе с пробелами самой записи. Страница у конца файла содержит столько записей, сколько их осталось.
+Если отвести каждой записи одинаковое число байт, файл превращается в массив, и нужная запись читается сразу, переходом к её смещению через `seek()`. Зато удаление дорожает: хвост файла за ней приходится сдвигать вручную. Запись, длинная для отведённых 64 байт, сдвинула бы все последующие, поэтому вставка и изменение проверяют длину и отвечают 400 Bad Request. Заполнитель — нулевой байт. Мы явно запретили его во входном тексте, поэтому при чтении можно удалить заполнение и сохранить пробелы в конце записи. Страница у конца файла содержит столько записей, сколько их осталось.
 
 ```python
-open(FILE_PATH, 'a').close()        # пустой файл, если его ещё нет
+FILE_PATH = 'records.bin'   # здесь своя разметка файла
+open(FILE_PATH, 'ab').close()
+if os.path.getsize(FILE_PATH) % ELEMENT_SIZE:
+    raise ValueError("Неполная запись в конце файла")
 
 
 def count():
@@ -1079,7 +1144,7 @@ def count():
 
 @app.route('/', methods=['GET'])
 def paginated_get():
-    page = int(request.args.get('page', '0'))
+    page = page_number()
     first = page * PAGE_SIZE
     result = []
     with open(FILE_PATH, 'rb') as f:
@@ -1097,7 +1162,7 @@ def paginated_get():
 ```python
 @app.route('/', methods=['POST'])
 def post():
-    raw = str(request.json['data']).encode('utf-8')
+    raw = read_text().encode('utf-8')
     if len(raw) > ELEMENT_SIZE:
         return {"error": f"запись длиннее {ELEMENT_SIZE} байт"}, 400
     with open(FILE_PATH, 'ab') as f:
@@ -1110,7 +1175,7 @@ def post():
 ```python
 @app.route('/<int:data_id>', methods=['PUT'])
 def put(data_id):
-    raw = str(request.json['data']).encode('utf-8')
+    raw = read_text().encode('utf-8')
     if len(raw) > ELEMENT_SIZE:
         return {"error": f"запись длиннее {ELEMENT_SIZE} байт"}, 400
     if data_id >= count():
@@ -1144,7 +1209,7 @@ def delete(data_id):
 
 ### Реляционная база. GET
 
-База данных скрывает эту механику за индексами: поиск по ключу, вставку и удаление она выполняет за логарифмическое время, как структуры данных из главы [«Основные структуры данных»](../cs/basic-structures.md). Записи хранятся в таблице `todos` базы `lab` (`docker exec pg createdb -U postgres lab`):
+Обычный индекс PostgreSQL по первичному ключу устроен как B-дерево. За \\(O(\log n)\\) можно найти ключ в индексе. Полная стоимость изменения записи зависит также от числа индексов, проверки ограничений и записи журнала. Здесь уже нет необходимости сдвигать хвост файла своими силами. Создайте учебную базу `lab` командой `docker exec pg createdb -U postgres lab` и таблицу `todos` в ней.
 
 ```sql
 CREATE TABLE todos (
@@ -1165,7 +1230,7 @@ pool = ConnectionPool('host=localhost dbname=lab user=postgres password=lab',
 
 @app.route('/', methods=['GET'])
 def paginated_get():
-    page = int(request.args.get('page', '0'))
+    page = page_number()
     with pool.connection() as conn:       # при выходе — COMMIT и возврат в пул
         rows = conn.execute(
             'SELECT "id", "todo" FROM "todos" ORDER BY "id" OFFSET %s LIMIT %s',
@@ -1210,7 +1275,7 @@ $ psql -d restored < offset.sql
 ```python
 @app.route('/', methods=['POST'])
 def post():
-    data = str(request.json['data'])
+    data = read_text()
     with pool.connection() as conn:
         new_id = conn.execute(
             'INSERT INTO "todos" ("todo") VALUES (%s) RETURNING "id"', (data,)
@@ -1225,7 +1290,7 @@ def post():
 ```python
 @app.route('/<int:data_id>', methods=['PUT'])
 def put(data_id):
-    data = str(request.json['data'])
+    data = read_text()
     with pool.connection() as conn:
         cur = conn.execute(
             'UPDATE "todos" SET "todo" = %s WHERE "id" = %s', (data, data_id)
@@ -1275,7 +1340,7 @@ def drop_pages(first=0):
 
 @app.route('/', methods=['GET'])
 def paginated_get():
-    page = int(request.args.get('page', '0'))
+    page = page_number()
     cached_page = cache.get(page_key(page))
     if cached_page is not None:
         return Response(cached_page, mimetype='application/json')
@@ -1289,18 +1354,18 @@ def paginated_get():
     return Response(result, mimetype='application/json')
 ```
 
-Обратная сторона кеша: клиент, выполнивший POST или PUT, не увидит собственной правки, пока не истечёт `TTL`, и чем длиннее время жизни ключа, тем дольше сервис отдаёт устаревшее. Поэтому каждая изменяющая операция обязана сбрасывать затронутые ключи, и трудность заключается в том, чтобы определить, какие именно: правка обесценивает ту страницу, на которой находится запись, а вставка и удаление сдвигают нумерацию и обесценивают всё последующее. Ключи ищет команда `SCAN` (метод `scan_iter`), а не `KEYS`, которая на время перебора блокирует сервер; другой способ — номер версии в имени ключа, увеличиваемый при каждом изменении, после чего старые страницы просто истекают.
+Если после записи оставить старую страницу в кеше, клиент может не увидеть собственного изменения до истечения `TTL`. Поэтому при успешной записи сбрасываем затронутые ключи. Замена текста меняет одну страницу. Удаление сдвигает все последующие записи. При последовательных вставках с возрастающими идентификаторами новая запись попадает в конец. Обратим внимание и на сохранённые пустые страницы за прежним концом списка.
 
 У кеша есть и две тонкости, которых этот вариант не решает. Первая — лавина промахов: когда истекает популярная страница, все запросы, пришедшие до её повторного заполнения, одновременно идут в базу. Защитой служит один загрузчик, когда страницу читает из базы только первый запрос, а остальные ждут его результата, или выдача устаревшего значения, пока свежее загружается. Вторая — гонка со сбросом: чтение, начавшееся до изменения, может положить в кеш устаревшую страницу уже после того, как изменение сбросило её ключ, и такая страница проживёт до истечения `TTL`. Оба явления подробно разобраны в главе [«Системный дизайн»](./system-design.md); в опыте той главы 50 одновременных промахов без защиты обращаются к базе 50 раз, а с одним загрузчиком — один.
 
 ### Кеш. POST
 
-Вставка попадает в конец списка, однако выяснять, где он заканчивается, дороже, чем сбросить все страницы.
+Для простоты сбросим все страницы. Сканирование ключей само по себе требует работы. При большом числе ключей этот способ может оказаться дороже обращения к базе.
 
 ```python
 @app.route('/', methods=['POST'])
 def post():
-    data = str(request.json['data'])
+    data = read_text()
     with pool.connection() as conn:
         new_id = conn.execute(
             'INSERT INTO "todos" ("todo") VALUES (%s) RETURNING "id"', (data,)
@@ -1311,12 +1376,12 @@ def post():
 
 ### Кеш. PUT
 
-Правка не сдвигает нумерацию, поэтому номер страницы вычисляется по числу записей, лежащих перед изменённой, и сбрасывается один ключ. Сброс выполняется после выхода из блока `with`, то есть после фиксации: страница, сброшенная до фиксации, могла бы снова попасть в кеш со старыми данными.
+В последовательном опыте правка не сдвигает нумерацию, поэтому номер страницы вычисляется по числу записей, лежащих перед изменённой, и сбрасывается один ключ. Сброс выполняется после выхода из блока `with`, то есть после фиксации: страница, сброшенная до фиксации, могла бы снова попасть в кеш со старыми данными.
 
 ```python
 @app.route('/<int:data_id>', methods=['PUT'])
 def put(data_id):
-    data = str(request.json['data'])
+    data = read_text()
     with pool.connection() as conn:
         cur = conn.execute(
             'UPDATE "todos" SET "todo" = %s WHERE "id" = %s', (data, data_id)
@@ -1363,7 +1428,7 @@ con = sqlite3.connect("lab.db")
 df = pd.read_sql(
     """SELECT r.run_number, r.energy_mev, AVG(m.value) AS mean_signal, COUNT(*) AS n
        FROM measurements AS m JOIN runs AS r ON r.id = m.run_id
-       WHERE m.channel = 'BPM01' GROUP BY r.id""", con)
+       WHERE m.channel = 'BPM01' GROUP BY r.id ORDER BY r.run_number, r.id""", con)
 print(df.head(3))
 k, b = np.polyfit(df.energy_mev, df.mean_signal, 1)
 print(f"строк в DataFrame: {len(df)}; сигнал = {k:.4f} * E + {b:.4f}")
@@ -1385,7 +1450,9 @@ print(con.execute("SELECT sql FROM sqlite_master WHERE name = 'run_summary'").fe
 
 Фильтрация и агрегация выполнены в базе, и в pandas пришли 40 строк сводки вместо миллиона точек; подгонка прямой методом наименьших квадратов восстановила заложенный в модели наклон 0,0200 на мегаэлектронвольт с нулевым смещением. Таблицу `run_summary` функция `to_sql` создала сама, со столбцами по типам `DataFrame`, но без первичного ключа и ограничений: для постоянных данных схему описывают вручную, а `to_sql` дописывает строки в готовую таблицу. Тяжёлую фильтрацию и агрегацию передают базе (SQL с `WHERE` и `GROUP BY`), а в pandas загружают свёрнутый результат: память и время расходуются на порядки экономнее, чем при чтении всех данных и фильтрации в `DataFrame`. Связка «SQL-запрос → DataFrame → график» даёт простейшее приложение для визуализации данных; построение графиков рассматривается в главах про [обработку](python/numpy-and-pandas.md) и [визуализацию](python/visualization.md) данных.
 
-Формат хранения выбирают по способу доступа. Оценим размеры файлов и время чтения: скрипт `formats.py` выгружает миллион измерений журнала в CSV и Parquet и сравнивает чтение с SQLite, беря медиану трёх запусков; для Parquet нужен пакет pyarrow.
+Формат хранения выбирают по способу доступа. Скрипт `formats.py` выгружает миллион измерений журнала в CSV и Parquet и сравнивает время чтения с SQLite по медиане трёх запусков. Для Parquet нужен пакет `pyarrow`.
+
+Начните в **новом каталоге** с файлами `schema.sql` и `make_lab.py`. Запустите `make_lab.py` один раз. Важно получить исходный журнал без дополнительных индексов и таблиц. Иначе при создании `idx_m_run_channel` возникнет конфликт, а в размер базы попадут результаты других опытов.
 
 ```python
 """Миллион измерений в CSV, SQLite и Parquet: размер файла и время чтения."""
@@ -1404,7 +1471,8 @@ df = pd.read_sql(ALL, con)
 df.to_csv("m.csv", index=False)
 df.to_parquet("m.parquet", index=False)
 db_size = os.path.getsize("lab.db")              # размер до создания индекса
-con.execute("CREATE INDEX idx_m_run_channel ON measurements (run_id, channel)")
+con.execute("CREATE INDEX IF NOT EXISTS idx_m_run_channel ON measurements (run_id, channel)")
+indexed_size = os.path.getsize("lab.db")
 print(f"pandas {pd.__version__}, pyarrow {pyarrow.__version__}, строк: {len(df)}")
 
 
@@ -1432,6 +1500,8 @@ ROWS = [
 print(f"{'формат':8s} {'МиБ':>6s} {'всё, мс':>9s} {'один канал, мс':>15s}")
 for name, size, full, one in ROWS:
     print(f"{name:8s} {size / 2**20:6.1f} {ms(full):9.0f} {ms(one):15.1f}")
+print(f"SQLite вместе с индексом: {indexed_size / 2**20:.1f} МиБ")
+con.close()
 ```
 
     pandas 3.0.6, pyarrow 25.0.1, строк: 1000000
@@ -1439,6 +1509,8 @@ for name, size, full, one in ROWS:
     CSV        22.5       119           113.9
     SQLite     33.4       672             3.3
     Parquet     4.5        17            15.2
+
+В таблице приведён размер SQLite до построения индекса. Время чтения одного канала измерено с индексом, поэтому его объём нужно учитывать отдельно. Если запускаете опыт повторно, подготовьте новый исходный журнал.
 
 CSV является форматом обмена: его читает любая программа, но он хранит текст, а не типы, и для выборки одного канала читается целиком. SQLite подходит для журнала, который пополняется по записи и читается выборочно: всю таблицу модуль `sqlite3` отдаёт медленно, поскольку строки проходят через Python по одной, зато 5000 строк одного канала одного захода находятся по индексу за несколько миллисекунд. Parquet хранит таблицу по столбцам со сжатием и статистикой групп строк, поэтому занимает в пять раз меньше CSV и быстро читается целиком; при фильтре он пропускает группы строк, где нужного значения заведомо нет, но здесь весь файл умещается в одну группу, и фильтр почти не ускоряет чтение. Таким образом, Parquet является форматом архива для анализа.
 
@@ -1477,8 +1549,8 @@ con.execute("""CREATE TABLE IF NOT EXISTS waveforms (
     channel TEXT NOT NULL,
     file    TEXT NOT NULL,                   -- файл HDF5 с осциллограммой
     dataset TEXT NOT NULL,                   -- путь к массиву внутри файла
-    rate_hz REAL NOT NULL)""")
-with h5py.File("waveforms.h5", "w") as f, con:
+    rate_hz REAL NOT NULL, UNIQUE(run_id, channel))""")
+with h5py.File("waveforms.h5", "x") as f, con:
     for run_id, energy in con.execute("SELECT id, energy_mev FROM runs").fetchall():
         name = f"run{run_id:03d}/fcup"         # ток с цилиндра Фарадея, мА
         pulse = 0.4 * energy * np.exp(-((t - 100e-6) / 20e-6) ** 2)
@@ -1490,7 +1562,7 @@ with h5py.File("waveforms.h5", "w") as f, con:
 # поиск — по метаданным в базе, массив — из файла
 file, dataset = con.execute(
     "SELECT w.file, w.dataset FROM waveforms AS w JOIN runs AS r ON r.id = w.run_id "
-    "WHERE r.run_number = 31").fetchone()
+    "WHERE r.experiment_id = 2 AND r.run_number = 31 AND w.channel = 'FCUP'").fetchone()
 with h5py.File(file) as f:
     pulse = f[dataset][:]
 print(dataset, pulse.shape, pulse.dtype, f"максимум {pulse.max():.2f} мА")
@@ -1520,6 +1592,9 @@ print(dataset, pulse.shape, pulse.dtype, f"максимум {pulse.max():.2f} м
         df = pd.read_csv(csv_path)
         df["source_file"] = str(csv_path)                  # происхождение данных
         frames.append(df)
+    if not frames:
+        raise FileNotFoundError("Не найдено ни одного CSV в data/")
+
     raw = pd.concat(frames, ignore_index=True)             # объединение всех столбцов
     raw.to_sql("measurements_raw", con, if_exists="replace", index=False)
     print(len(raw), "строк:", ", ".join(raw.columns))

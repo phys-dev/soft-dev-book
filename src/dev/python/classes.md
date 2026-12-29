@@ -42,7 +42,8 @@ print(c.get())  # 43
 ```python
 class PositiveFloat(float):
     def __new__(cls, value):
-        if value <= 0:
+        value = float(value)
+        if not value > 0:
             raise ValueError("нужно > 0")
         return super().__new__(cls, value)
 
@@ -239,8 +240,8 @@ class Gas:
 
     @temperature.setter
     def temperature(self, value):
-        if value < 0:
-            raise ValueError("Температура ниже 0 К")
+        if not value >= 0:
+            raise ValueError("Ожидается температура не ниже 0 К")
         self._t = value
 
     @property
@@ -658,7 +659,7 @@ class Positive:
         return getattr(obj, self.name)
 
     def __set__(self, obj, value):
-        if value <= 0:
+        if not value > 0:
             raise ValueError(f"{self.public}: ожидается > 0")
         setattr(obj, self.name, value)
 

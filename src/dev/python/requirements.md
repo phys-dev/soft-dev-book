@@ -63,6 +63,11 @@ def subtract_baseline(waveform):
     """Вычитает из осциллограммы базовую линию."""
     # Базовая линия АЦП дрейфует с температурой, поэтому она оценивается
     # в каждом событии по отсчётам до триггера, а не берётся из калибровки.
+    waveform = np.asarray(waveform, dtype=float)
+    if waveform.ndim != 1 or waveform.size < PRETRIGGER_SAMPLES:
+        raise ValueError("Недостаточно отсчётов до триггера или неверная форма")
+    if not np.isfinite(waveform).all():
+        raise ValueError("В осциллограмме есть NaN или бесконечность")
     baseline = np.mean(waveform[:PRETRIGGER_SAMPLES])
     return waveform - baseline
 ```

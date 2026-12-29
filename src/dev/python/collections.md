@@ -146,12 +146,17 @@ print(p._asdict()) # {'x': 10, 'y': 20}
 
 1. **Удаление дубликатов из списка.**
    ```python
-   unique_list = list(set(duplicated_list))
+   duplicated_list = [3, 1, 3, 2, 1]
+   unique = set(duplicated_list)             # порядок не задан
+   in_order = list(dict.fromkeys(duplicated_list))
+   assert in_order == [3, 1, 2]
    ```
 
-2. **Подсчёт элементов, встречающихся сразу в двух коллекциях.**
+2. **Подсчёт различных элементов, общих для двух коллекций.**
    ```python
+   list1, list2 = [1, 1, 2, 3], [2, 3, 3, 4]
    common = set(list1) & set(list2)
+   print(len(common))  # 2
    ```
 
 3. **Фильтрация «мусора»** при разборе данных.

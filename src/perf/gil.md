@@ -320,6 +320,8 @@ print(repr(f.exception()))
 import math
 
 def integrate(f, a, b, *, n_iter=1000):
+    if n_iter <= 0:
+        raise ValueError("Число прямоугольников должно быть положительным")
     acc = 0
     step = (b - a) / n_iter
     for i in range(n_iter):
@@ -335,19 +337,35 @@ integrate(math.cos, 0.0, math.pi / 2)
 
 Нижний предел здесь и далее записан вещественным числом `0.0`. При целом `0` выражение `a + i * step` складывает целое число с вещественным, а такое сложение специализирующий интерпретатор CPython 3.12 не ускоряет: на машине главы расчёт с `n_iter=10**6` занимает 41 мс вместо 32 мс. Параллельные версии ниже получают вещественные границы частей, и целый предел поставил бы последовательную версию в невыгодное положение.
 
-Параллельная версия делит отрезок на `n_jobs` частей и передаёт каждую пулу потоков; пул создаётся в блоке `with` и закрывается при выходе из функции.
+Параллельная версия распределяет между потоками прямоугольники той же сетки. Если просто выдать каждому потоку по `n_iter // n_jobs` прямоугольников, при делении 10 на 3 останется один лишний. Если при этом поделить отрезок на три равные части, получится другая сетка из девяти прямоугольников.
+
+Раздадим остаток первым исполнителям. Границы частей вычислим по номерам узлов исходной сетки. Например, на отрезке \\([0,1]\\) при десяти шагах и трёх исполнителях границы будут 0, 0,4, 0,7 и 1. Суммы могут отличаться в последних разрядах из-за округления.
 
 ```python
-from functools import partial
+from concurrent.futures import ThreadPoolExecutor
+
+def split_grid(a, b, n_iter, n_jobs):
+    if not 1 <= n_jobs <= n_iter:
+        raise ValueError("Требуется 1 <= n_jobs <= n_iter")
+    size, extra = divmod(n_iter, n_jobs)
+    step = (b - a) / n_iter
+    start = 0
+    for i in range(n_jobs):
+        count = size + (i < extra)
+        stop = start + count
+        right = b if stop == n_iter else a + stop * step
+        yield a + start * step, right, count
+        start = stop
 
 def integrate_async(f, a, b, *, n_jobs, n_iter=1000):
+    parts = list(split_grid(a, b, n_iter, n_jobs))
     with ThreadPoolExecutor(max_workers=n_jobs) as executor:
-        spawn = partial(executor.submit, integrate, f,
-                        n_iter=n_iter // n_jobs)
-        step = (b - a) / n_jobs
-        fs = [spawn(a + i * step, a + (i + 1) * step)
-              for i in range(n_jobs)]
-        return sum(f.result() for f in as_completed(fs))
+        fs = [executor.submit(integrate, f, left, right, n_iter=count)
+              for left, right, count in parts]
+        return sum(future.result() for future in fs)
+
+assert math.isclose(integrate_async(lambda x: x, 0., 1.,
+                                   n_jobs=3, n_iter=10), 0.45)
 ```
 
 ```python
@@ -394,11 +412,11 @@ sys.getswitchinterval()
 
 Мешает ли GIL, зависит от того, чем занята программа.
 
-Если программа **вычисляет** на чистом Python, потоки бесполезны. Обойти GIL можно несколькими путями, и все они рассматриваются ниже: перейти к отдельным процессам, у каждого из которых свой интерпретатор со своим GIL; перейти к скомпилированному коду, способному освобождать GIL; наконец, воспользоваться сборкой интерпретатора без GIL.
+Для вычислительного цикла на чистом Python в одном интерпретаторе CPython с включённым GIL распределение работы по потокам обычно не даёт ускорения. Можно использовать несколько интерпретаторов, вынести цикл в скомпилированный код, освобождающий GIL, или выбрать свободнопоточную сборку.
 
 Если программа **ожидает**, то есть читает файл, получает данные по сети, опрашивает прибор, на время ожидания поток освобождает GIL, и остальные потоки работают. Для такой нагрузки потоки подходят, и проигрыша от блокировки нет.
 
-NumPy на длинных операциях также освобождает GIL: пока перемножаются большие матрицы, интерпретатор свободен для остальных потоков. Поэтому многопоточность в сочетании с NumPy работает лучше, чем можно было бы ожидать.
+Многие операции NumPy над числовыми массивами освобождают GIL. Для массивов `dtype=object` это обычно неверно. Одновременная запись в одни и те же элементы требует синхронизации. При замерах учитывают также число потоков, которые запускает сама библиотека линейной алгебры.
 
 Оговорка «в обычной сборке CPython» существенна: начиная с версии 3.13 интерпретатор собирается и вовсе без глобальной блокировки. Этой сборке посвящён раздел «Сборка Python без GIL» в конце главы, а до него всё изложенное относится к обычной сборке.
 
@@ -416,6 +434,11 @@ NumPy на длинных операциях также освобождает G
 from libc.math cimport cos
 
 def integrate(f, double a, double b, long n_iter):
+    import math
+    if f is not math.cos:
+        raise ValueError("Эта версия интегрирует только math.cos")
+    if n_iter <= 0:
+        raise ValueError("Число прямоугольников должно быть положительным")
     cdef double acc = 0
     cdef double step=(b-a)/n_iter
     cdef long i
@@ -425,7 +448,7 @@ def integrate(f, double a, double b, long n_iter):
     return acc
 ```
 
-Первый аргумент здесь оставлен только ради совместимости с `integrate_async`, а сама функция жёстко привязана к `cos`: вызвать функцию Python `f` внутри `with nogil` невозможно.
+Для совместимости с `integrate_async` первый аргумент оставлен в сигнатуре. До входа в `with nogil` проверяем, что передан именно `math.cos`. Внутри цикла вызываем `cos` из библиотеки C. Для вызова произвольной функции Python пришлось бы снова захватить GIL.
 
 ```python
 %%timeit -n100
@@ -463,6 +486,8 @@ def ponger(conn):
 
 
 def integrate(f, a, b, *, n_iter=1000):
+    if n_iter <= 0:
+        raise ValueError("Число прямоугольников должно быть положительным")
     acc = 0
     step = (b - a) / n_iter
     for i in range(n_iter):
@@ -538,17 +563,12 @@ from concurrent.futures import ProcessPoolExecutor
 
 ```python
 def integrate_async(executor, f, a, b, *, n_jobs, n_iter=1000):
-    spawn = partial(executor.submit, integrate, f,
-                    n_iter=n_iter // n_jobs)
-
-    step = (b - a) / n_jobs
-    fs=[spawn(a + i * step, a + (i + 1) * step)
-        for i in range(n_jobs)]
-
-    return sum(f.result() for f in as_completed(fs))
+    fs = [executor.submit(integrate, f, left, right, n_iter=count)
+          for left, right, count in split_grid(a, b, n_iter, n_jobs)]
+    return sum(future.result() for future in fs)
 ```
 
-Пул принимается аргументом, а не создаётся внутри: пул, созданный внутри измеряемой функции, превратил бы замер вычислений в замер запуска процессов. Кроме того, `ProcessPoolExecutor`, оставленный без закрытия, оставляет процессы работающими, и за сотню итераций `%%timeit` их число на машине станет значительным. Поэтому пул открывается блоком `with` и прогревается первым вызовом, а последовательная и параллельная версии измеряются в одном прогоне.
+Передадим уже созданный пул аргументом. Иначе в результат замера войдёт время запуска процессов. Блок `with` в следующей ячейке гарантирует закрытие пула и ожидание запущенных задач при выходе. Перед измерением сделаем пробный вызов.
 
 ```python
 with ProcessPoolExecutor(max_workers=2) as executor:
@@ -593,13 +613,11 @@ with ProcessPoolExecutor(max_workers=2) as executor:
 from joblib import Parallel, delayed
 
 def integrate_async(f, a, b, *, n_jobs, n_iter=1000, backend=None):
-    step = (b - a) / n_jobs
+    parts = list(split_grid(a, b, n_iter, n_jobs))
     with Parallel(n_jobs=n_jobs, backend=backend) as parallel:
-        fs = (delayed(integrate)(f, a + i * step,
-                                 a + (i + 1) * step,
-                                 n_iter=n_iter // n_jobs)
-              for i in range(n_jobs))
-        return sum(parallel(fs))   # пул существует только внутри одного вызова
+        fs = (delayed(integrate)(f, left, right, n_iter=count)
+              for left, right, count in parts)
+        return sum(parallel(fs))
 ```
 
 ```python
@@ -651,11 +669,11 @@ held = jit(nopython=True)(cos_sum)                    # удерживает GIL
 released = jit(nopython=True, nogil=True)(cos_sum)    # освобождает GIL
 
 def in_two_threads(func, a, b, n_iter):
-    mid = (a + b) / 2
+    parts = list(split_grid(a, b, n_iter, 2))
     with ThreadPoolExecutor(max_workers=2) as executor:
-        fs = [executor.submit(func, a, mid, n_iter // 2),
-              executor.submit(func, mid, b, n_iter // 2)]
-        return sum(f.result() for f in fs)
+        fs = [executor.submit(func, left, right, count)
+              for left, right, count in parts]
+        return sum(future.result() for future in fs)
 
 for func in (held, released):
     func(0.0, 1.0, 10)                                # компиляция для вещественных a и b
@@ -733,12 +751,15 @@ from workers import integrate
 
 
 def integrate_threads(f, a, b, *, n_jobs, n_iter):
+    # Для этого замера число шагов кратно числу потоков.
+    if n_jobs <= 0 or n_iter <= 0 or n_iter % n_jobs:
+        raise ValueError("Нужны равные непустые части сетки")
     step = (b - a) / n_jobs
     with ThreadPoolExecutor(max_workers=n_jobs) as executor:
         fs = [executor.submit(integrate, f, a + i * step, a + (i + 1) * step,
                               n_iter=n_iter // n_jobs)
               for i in range(n_jobs)]
-        return sum(f.result() for f in fs)
+        return sum(future.result() for future in fs)
 
 
 print("GIL включён:", sys._is_gil_enabled())
@@ -822,6 +843,6 @@ for guarded in (False, True):
 
 Если программа ожидает сети, диска, прибора, ответа пользователя, используются потоки. GIL на время ожидания освобождается, потоки дёшевы, и десятки одновременных ожиданий обходятся почти бесплатно. Если ожиданий предстоят тысячи, требуется перейти к асинхронности, рассматриваемой в следующей главе.
 
-Если программа вычисляет, потоки в обычной сборке CPython не помогут, сколько бы их ни было. Существует четыре пути: вынести расчёт в отдельные процессы через `multiprocessing` или `ProcessPoolExecutor`, где у каждого свой интерпретатор и свой GIL; перейти к скомпилированному коду на Cython, Numba или C, способному освобождать GIL; поручить расчёт NumPy, освобождающему блокировку самостоятельно, что обычно проще всего; наконец, начиная с Python 3.14 потоки на чистом Python распараллеливает официально поддерживаемая свободнопоточная сборка, если к ней готовы используемые расширения.
+Если основное время занимает байт-код Python, потоки одного интерпретатора с включённым GIL не исполняют его параллельно. Существует четыре пути: вынести расчёт в отдельные процессы через `multiprocessing` или `ProcessPoolExecutor`, где у каждого свой интерпретатор и свой GIL; перейти к скомпилированному коду на Cython, Numba или C, способному освобождать GIL; поручить расчёт NumPy, освобождающему блокировку самостоятельно, что обычно проще всего; наконец, начиная с Python 3.14 потоки на чистом Python распараллеливает официально поддерживаемая свободнопоточная сборка, если к ней готовы используемые расширения.
 
 Прежде чем распараллеливать, необходимо **измерить**. Часто узкое место находится не там, где предполагалось, и одна правка алгоритма даёт больше, чем любое количество потоков.

@@ -7,6 +7,7 @@
 """
 import base64
 import hashlib
+from itertools import groupby
 import io
 import os
 import re
@@ -66,8 +67,8 @@ SKIP = {
 }
 SKIP_PARTS = {"Приложение. Экспресс-курс"}
 
-# Выгрузки из Jupyter: печатаем текст, формулы и короткие фрагменты,
-# длинные листинги заменяем началом кода и ссылкой на сайт.
+# Для выгрузок из Jupyter действует отдельное ограничение по длине
+# распечаток. Оно не применяется к исходному коду.
 NOTEBOOKS = {
     "./examples/kenv.md",
     "./examples/redpic.md",
@@ -157,20 +158,15 @@ def strip_html(text):
     наткнувшись на непарный HTML-тег, перепрыгивает через код-блок
     и уносит его вместе с ограждениями — а дальше рушится вся разметка.
     """
-    parts, chunk, in_fence = [], [], False
-    for line in text.split("\n"):
-        if line.startswith("```"):
-            if not in_fence:
-                parts.append(_strip_html_chunk("\n".join(chunk)))
-                chunk = []
-            else:
-                parts.append("\n".join(chunk))
-                chunk = []
-            parts.append(line)
-            in_fence = not in_fence
-            continue
-        chunk.append(line)
-    parts.append("\n".join(chunk) if in_fence else _strip_html_chunk("\n".join(chunk)))
+    return _outside_listings(text, _strip_html_chunk)
+
+
+def _outside_listings(text, transform):
+    """Преобразует прозу, не пересекая границ блоков кода."""
+    parts = []
+    for in_fence, lines in groupby(_split_fences(text), key=lambda pair: pair[0]):
+        chunk = "\n".join(line for _, line in lines)
+        parts.append(chunk if in_fence else transform(chunk))
     return "\n".join(parts)
 
 
@@ -265,9 +261,9 @@ def extract_base64_images(text, prefix):
     def repl(match):
         mime, payload = match.group(1), match.group(2)
         try:
-            data = base64.b64decode(re.sub(r"\s+", "", payload))
-        except Exception:
-            return ""
+            data = base64.b64decode(re.sub(r"\s+", "", payload), validate=True)
+        except ValueError as exc:
+            raise ValueError(f"{prefix}: повреждены данные рисунка {mime}") from exc
         digest = hashlib.md5(data).hexdigest()[:10]
         if "svg" in mime:
             svg = os.path.join(IMG, f"{prefix}-{digest}.svg")
@@ -276,10 +272,7 @@ def extract_base64_images(text, prefix):
             name = f"{prefix}-{digest}.pdf"
             try:
                 subprocess.run(["rsvg-convert", "-f", "pdf", "-o",
-                                os.path.join(IMG, name), svg],
-                               check=True, capture_output=True)
-            except subprocess.CalledProcessError:
-                return ""
+                                os.path.join(IMG, name), svg], check=True)
             finally:
                 os.remove(svg)
         else:
@@ -296,13 +289,23 @@ def extract_base64_images(text, prefix):
     return re.sub(pattern, repl, text, flags=re.S)
 
 
+def prepare_images(text, chapter_path):
+    """Обрабатывает исходные ссылки до добавления ссылок на извлечённые картинки."""
+    def transform(chunk):
+        chunk = fix_images(chunk, os.path.dirname(chapter_path))
+        prefix = os.path.splitext(os.path.basename(chapter_path))[0]
+        return clean_alt(extract_base64_images(chunk, prefix))
+
+    return _outside_listings(text, transform)
+
+
+
 def convert_svg(svg_path):
     """Переводит SVG в PDF для XeLaTeX, возвращает имя файла."""
     name = hashlib.md5(svg_path.encode()).hexdigest()[:10] + ".pdf"
     out = os.path.join(IMG, name)
-    if not os.path.exists(out):
-        subprocess.run(["rsvg-convert", "-f", "pdf", "-o", out, svg_path],
-                       check=True, capture_output=True)
+    # Имя определяется путём. Содержимое исходного файла могло измениться.
+    subprocess.run(["rsvg-convert", "-f", "pdf", "-o", out, svg_path], check=True)
     return name
 
 
@@ -313,27 +316,27 @@ def fix_images(text, chapter_dir):
         if target.startswith("http"):
             return ""                      # внешние картинки в печать не берём
         path = os.path.normpath(os.path.join(chapter_dir, target))
-        if target.startswith("img/") and not os.path.exists(path):
-            return match.group(0)          # уже лежит в каталоге сборки
-        if not os.path.exists(path):
-            return ""
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"Нет рисунка: {path}")
         if path.lower().endswith(".svg"):
-            try:
-                return f"![{alt}](img/{convert_svg(path)})"
-            except subprocess.CalledProcessError:
-                return ""
+            return f"![{alt}](img/{convert_svg(path)})"
         if path.lower().endswith(".gif"):
             return ""                      # анимацию не печатаем
         name = hashlib.md5(path.encode()).hexdigest()[:10] + os.path.splitext(path)[1]
         dst = os.path.join(IMG, name)
-        if not os.path.exists(dst):
-            shutil.copy(path, dst)
+        shutil.copyfile(path, dst)
         return f"![{alt}](img/{name})"
 
     return re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", repl, text)
 
 
 def fix_math(text):
+    # В Bash $$ обозначает PID текущего процесса. Если спутать два таких
+    # вхождения с формулой, потеряются пустые строки и между листингами.
+    return _outside_listings(text, _fix_math_text)
+
+
+def _fix_math_text(text):
     """Приводит формулы mdbook к обычному TeX.
 
     1. \\( \\) -> $ $, \\[ \\] -> $$ $$. Пробелы внутри долларов убираем:
@@ -345,6 +348,13 @@ def fix_math(text):
                   lambda m: "$" + m.group(1).strip() + "$", text, flags=re.S)
     text = re.sub(r"\\\\\[(.+?)\\\\\]",
                   lambda m: "\n$$" + m.group(1).strip() + "$$\n", text, flags=re.S)
+
+    # Для переноса строк матрицы в исходнике mdBook стоят четыре
+    # обратные косые черты. Markdown сдваивает их при выводе в HTML.
+    # Внутри формулы Pandoc передаёт их в TeX буквально.
+    text = re.sub(r"\\begin\{(bmatrix|matrix|cases)\}.*?\\end\{\1\}",
+                  lambda m: m.group(0).replace(r"\\\\", r"\\"),
+                  text, flags=re.S)
 
     def unwrap(match):
         body = match.group(1)
@@ -378,7 +388,7 @@ def fix_unicode(text):
 
     parts, out, in_fence = text.split("\n"), [], False
     for line in parts:
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
         elif not in_fence and not line.startswith("    "):
             line = re.sub(r"[∈∉≈≤≥≠→∞]", to_math, line)
@@ -409,21 +419,7 @@ def fix_unicode(text):
         para = re.sub(r"\$\$(.+?)\$\$", wrap_cyrillic_dd, para, flags=re.S)
         return re.sub(r"(?<!\$)\$([^$\n]+?)\$(?!\$)", wrap_cyrillic_d, para)
 
-    out, chunk, in_fence = [], [], False
-    for line in text.split("\n"):
-        if line.startswith("```"):
-            if not in_fence:
-                out.append(_apply_paragraphs("\n".join(chunk), wrap_para))
-            else:
-                out.append("\n".join(chunk))
-            chunk = []
-            out.append(line)
-            in_fence = not in_fence
-            continue
-        chunk.append(line)
-    tail = "\n".join(chunk)
-    out.append(tail if in_fence else _apply_paragraphs(tail, wrap_para))
-    return "\n".join(out)
+    return _outside_listings(text, lambda chunk: _apply_paragraphs(chunk, wrap_para))
 
 
 def _apply_paragraphs(text, fn):
@@ -485,7 +481,7 @@ def fix_links(text):
 
     out, in_fence, in_refs = [], False, False
     for line in text.split("\n"):
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
             out.append(line)
             continue
@@ -523,7 +519,7 @@ def _split_fences(text):
     """Разбивает текст на пары (внутри_листинга, строка)."""
     in_fence = False
     for line in text.split("\n"):
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
             yield True, line
             continue
@@ -576,7 +572,7 @@ def drop_sections(text, titles):
         lines, out, killing, level = text.split("\n"), [], False, 0
         in_fence = False
         for line in lines:
-            if line.startswith("```"):
+            if line.lstrip().startswith("```"):
                 in_fence = not in_fence
             # решётка внутри листинга — это комментарий, а не заголовок
             m = None if in_fence else re.match(r"^(#{1,6}) +(.*)$", line)
@@ -646,7 +642,7 @@ def brief_practicum(text, max_items=8):
     deliver = []          # раздел «Требования к сдаче» печатаем целиком
     in_deliver = False
     for line in lines[1:]:
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence:
@@ -736,7 +732,7 @@ def _index_candidates(text):
     """
     res, in_fence = [], False
     for n, line in enumerate(text.split("\n")):
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence or line.startswith("    ") or line.lstrip().startswith("|"):
@@ -831,7 +827,7 @@ def clean_output_blocks(text, limit=8):
 
     in_fence = False
     for line in lines:
-        if line.startswith("```"):
+        if line.lstrip().startswith("```"):
             flush()
             in_fence = not in_fence
             out.append(line)
@@ -856,12 +852,12 @@ def drop_empty_code_blocks(text):
     lines, out = text.split("\n"), []
     i = 0
     while i < len(lines):
-        if not lines[i].startswith("```"):
+        if not lines[i].lstrip().startswith("```"):
             out.append(lines[i])
             i += 1
             continue
         j = i + 1
-        while j < len(lines) and not lines[j].startswith("```"):
+        while j < len(lines) and not lines[j].lstrip().startswith("```"):
             j += 1
         if j < len(lines) and not any(s.strip() for s in lines[i + 1:j]):
             i = j + 1
@@ -896,15 +892,12 @@ def main(volume=None):
         if path is None or path in SKIP:
             continue
         full = os.path.normpath(os.path.join(SRC, path[2:]))
-        if not os.path.exists(full):
-            print(f"  пропуск (нет файла): {path}", file=sys.stderr)
-            continue
+        if not os.path.isfile(full):
+            raise FileNotFoundError(f"Нет главы из SUMMARY.md: {path}")
         text = io.open(full, encoding="utf-8").read()
         before = len(text)
         text = strip_html(text)
-        text = extract_base64_images(text, os.path.basename(full)[:-3])
-        text = fix_images(text, os.path.dirname(full))
-        text = clean_alt(text)
+        text = prepare_images(text, full)
         text = fix_math(text)
         text = fix_unicode(text)
         if path == "./intro/lectures.md":
@@ -936,7 +929,7 @@ def main(volume=None):
             lines, first = [], True
             in_fence = False
             for line in text.split("\n"):
-                if line.startswith("```"):
+                if line.lstrip().startswith("```"):
                     in_fence = not in_fence
                 elif not in_fence and re.match(r"^#+ ", line):
                     if first:
@@ -973,22 +966,16 @@ def main(volume=None):
 У этой книги есть постоянно обновляемая электронная версия:
 **https://phys-dev.github.io/soft-dev-book/**
 
-Печатное издание отличается от неё в трёх мелочах, о которых стоит знать
-заранее.
+В печатном издании сохранены основные главы и листинги к ним.
+Длинные распечатки результатов отмечены строкой `... (вывод сокращён)`{cut_count}.
 
-Во-первых, **весь код здесь приведён целиком** — ни один листинг не обрезан.
-Сокращены только распечатки результатов работы программ, да и то лишь те,
-что и на экране читать невозможно: выгрузки координат всех элементов тракта
-и тому подобное. Такие места помечены строкой `... (вывод сокращён)`{cut_count}.
+Экспресс-курс по Python, полные условия заданий практикума и часть
+разборов задач о деревьях и графах доступны в электронной версии.
+Там же можно открыть слайды к лекциям. Чтобы поработать с интерактивным
+графиком, запусти соответствующий код в блокноте Jupyter.
 
-Во-вторых, интерактивные графики, построенные библиотеками Plotly и
-HoloViews, на бумаге показать невозможно: в электронной версии их можно
-крутить, приближать и наводить курсор на точки, а здесь остался только
-код, которым они строятся. Все статические иллюстрации (Matplotlib,
-Seaborn) на месте.
-
-В-третьих, перекрёстные ссылки между главами в бумажной версии приведены
-названиями глав. В таблице «Лекции и главы пособия» после каждой темы
+Вместо перехода по ссылке между главами в печатной версии ориентируйся
+по названию главы. В таблице «Лекции и главы пособия» после каждой темы
 в скобках указана страница, с которой начинается её изложение.
 
 Замечания, опечатки и предложения присылай в issues репозитория
@@ -1012,8 +999,12 @@ Seaborn) на месте.
     print(f"собрано глав: {len(stats)}")
     print(f"терминов в указателе: {len(index_seen)} из {len(INDEX_TERMS)}, "
           f"отметок: {sum(index_seen.values())}")
+    missing = sorted(set(INDEX_TERMS) - set(index_seen))
+    if volume is None and missing:
+        print("Нет меток для терминов: " + ", ".join(missing), file=sys.stderr)
     print(f"размер: {len(book) / 1024:.0f} КБ -> {out}")
-    print(f"картинок: {len(os.listdir(IMG))}")
+    images = re.findall(r"!\[[^\]]*\]\(img/([^)]+)\)", book)
+    print(f"картинок: {len(set(images))}")
     biggest = sorted(stats, key=lambda s: -s[2])[:5]
     print("самые объёмные главы после очистки:")
     for path, b, a in biggest:

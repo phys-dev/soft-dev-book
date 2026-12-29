@@ -35,6 +35,8 @@ project/
 
 ## Основные зависимости
 
+Здесь разбирается учебный проект осени 2020 года. Версии ниже объясняют синтаксис листингов. Для нового сервиса сначала выберите поддерживаемые версии библиотек. В примере оставлен старый интерфейс клиентов, а проверки запуска, чтение идентификатора и обращение к кешу показаны с поправками.
+
 ```txt
 aioredis==1.3.1
 elasticsearch[async]==7.9.1
@@ -44,11 +46,18 @@ uvicorn==0.12.2
 uvloop==0.14.0
 ```
 
-Ядром служит **FastAPI**, асинхронный веб-фреймворк, самостоятельно генерирующий документацию к API из аннотаций типов. Запускается он сервером `uvicorn`, `uvloop` представляет собой быструю замену стандартного цикла событий, а `orjson` служит сериализатором JSON, в несколько раз превосходящим стандартный по скорости. Клиенты к Redis и Elasticsearch взяты в асинхронных версиях, поскольку обычные, блокирующие, остановили бы весь цикл событий на всё время выполнения запроса к базе.
+**FastAPI** строит описание API по аннотациям типов. Приложение запускает сервер `uvicorn`. В качестве цикла событий можно использовать `uvloop`, а для сериализации JSON в проекте выбран `orjson`. При работе с Redis и Elasticsearch важны асинхронные клиенты. Обычный блокирующий вызов внутри `async def` остановил бы на время запроса и другие корутины того же цикла событий.
 
-Этот список зафиксирован осенью 2020 года, и с тех пор половина перечисленных имён сменилась. `aioredis` заброшен, а его наследник перенесён внутрь основного клиента, и сегодня пул создаётся через `redis.asyncio`, где `Redis.from_url` заменяет `create_redis_pool`, а срок жизни ключа задаётся аргументом `ex=` вместо `expire=`. Обработчики `@app.on_event('startup')` и `@app.on_event('shutdown')` в FastAPI помечены устаревшими, и вместо пары обработчиков пишется один менеджер контекста `lifespan`, передаваемый конструктору приложения. У современного клиента Elasticsearch аргументы `get` стали именованными, так что вызов выглядит как `await es.get(index='movies', id=film_id)`. В pydantic 2 не осталось ни `Config.json_loads`/`json_dumps`, ни `parse_raw` с `.json()`: их место заняли `model_validate_json` и `model_dump_json`, а подмену сериализатора на `orjson` берёт на себя `ORJSONResponse`, передаваемый FastAPI как класс ответа. Разбор слоёв от этого не устаревает; переписывание имён вызовов на современные является упражнением на полчаса.
+Что изменилось в интерфейсах библиотек с тех пор?
+
+* Клиент Redis теперь можно импортировать из [`redis.asyncio`](https://redis.readthedocs.io/en/stable/examples/asyncio_examples.html). Вместо `create_redis_pool` создают клиент через `Redis.from_url`, срок жизни в секундах передают как `ex=300`, а для освобождения ресурсов вызывают `await client.aclose()`.
+* В современном [клиенте Elasticsearch](https://www.elastic.co/docs/reference/elasticsearch/clients/python/async) указывайте схему в адресе узла и имена аргументов при вызове `await es.get(index="movies", id=film_id)`.
+* Для запуска и остановки FastAPI вместо пары событий `startup` и `shutdown` можно использовать [менеджер контекста `lifespan`](https://fastapi.tiangolo.com/advanced/lifespan/). Соединения открывают до `yield` и закрывают в `finally`.
+* В [Pydantic 2](https://docs.pydantic.dev/latest/migration/) убраны настройки `json_loads` и `json_dumps`. Методы `parse_raw` и `json` оставлены для совместимости и помечены устаревшими. Для JSON применяют `model_validate_json` и `model_dump_json`. В новых версиях FastAPI для обычного ответа достаточно [указать модель](https://fastapi.tiangolo.com/tutorial/response-model/).
 
 ## Конфигурация
+
+В `core/logger.py` находится словарь настроек журнала. Для запуска примера достаточно строки `LOGGING = {"version": 1, "disable_existing_loggers": False}`.
 
 **core/config.py:**
 
@@ -80,6 +89,8 @@ from elasticsearch import AsyncElasticsearch
 es: Optional[AsyncElasticsearch] = None
 
 async def get_elastic() -> AsyncElasticsearch:
+    if es is None:
+        raise RuntimeError("Клиент Elasticsearch не запущен")
     return es
 ```
 
@@ -92,17 +103,18 @@ from aioredis import Redis
 redis: Optional[Redis] = None
 
 async def get_redis() -> Redis:
+    if redis is None:
+        raise RuntimeError("Клиент Redis не запущен")
     return redis
 ```
 
-Здесь создаются глобальные соединения с хранилищами. Модуль хранит объект клиента, а функции `get_elastic()`/`get_redis()` его возвращают; впоследствии эти функции подставляет механизм зависимостей FastAPI, разрешающий их на каждый запрос. Пока приложение не запущено, оба клиента равны `None`, поэтому тип помечен как `Optional`.
+Здесь объявлены переменные для клиентов. Пока приложение не запущено, обе равны `None`. Клиентов создаёт обработчик запуска из следующего листинга. FastAPI получает уже готовые объекты через `get_elastic()` и `get_redis()`.
 
 ## Основное приложение
 
 **main.py:**
 
 ```python
-import logging
 import aioredis
 import uvicorn
 from elasticsearch import AsyncElasticsearch
@@ -111,7 +123,6 @@ from fastapi.responses import ORJSONResponse
 
 from api.v1 import film
 from core import config
-from core.logger import LOGGING
 from db import elastic, redis
 
 app = FastAPI(
@@ -123,28 +134,39 @@ app = FastAPI(
 
 @app.on_event('startup')
 async def startup():
-    redis.redis = await aioredis.create_redis_pool(
-        (config.REDIS_HOST, config.REDIS_PORT),
-        minsize=10,
-        maxsize=20
+    es = AsyncElasticsearch(
+        hosts=[f'http://{config.ELASTIC_HOST}:{config.ELASTIC_PORT}']
     )
-    elastic.es = AsyncElasticsearch(
-        hosts=[f'{config.ELASTIC_HOST}:{config.ELASTIC_PORT}']
-    )
+    try:
+        pool = await aioredis.create_redis_pool(
+            (config.REDIS_HOST, config.REDIS_PORT), minsize=10, maxsize=20
+        )
+    except BaseException:
+        await es.close()
+        raise
+    elastic.es, redis.redis = es, pool
 
 @app.on_event('shutdown')
 async def shutdown():
-    redis.redis.close()
-    await redis.redis.wait_closed()
-    await elastic.es.close()
+    pool, es = redis.redis, elastic.es
+    redis.redis = elastic.es = None
+    try:
+        if pool is not None:
+            pool.close()
+            await pool.wait_closed()
+    finally:
+        if es is not None:
+            await es.close()
 
 app.include_router(film.router, prefix='/api/v1/film', tags=['film'])
 
 if __name__ == '__main__':
-    uvicorn.run('main:app', host='0.0.0.0', port=8000)
+    uvicorn.run(app, host='127.0.0.1', port=8000)
 ```
 
 Это точка входа. Соединения с базами, созданные в обработчике события `startup`, закрываются в парном обработчике `shutdown`: открывать их на каждый запрос было бы расточительно, поэтому используется пул соединений (`minsize=10, maxsize=20`). Обработчики запросов подключаются роутером с префиксом `/api/v1/`, а версия, включённая в URL, позволит впоследствии выпустить `v2`, не нарушая работу уже написанных клиентов.
+
+Для локальной проверки из каталога `src` выполните `python main.py`. Документация откроется по адресу `http://127.0.0.1:8000/api/openapi`. Для запроса фильма нужны Redis и индекс `movies` в Elasticsearch. В контейнере, доступном через опубликованный порт, сервер внутри контейнера должен слушать на `0.0.0.0`, а ограничение доступа снаружи задают на стороне Docker.
 
 ## API слой
 
@@ -185,7 +207,6 @@ async def film_details(
 **services/film.py:**
 
 ```python
-from functools import lru_cache
 from typing import Optional
 from aioredis import Redis
 from elasticsearch import AsyncElasticsearch, NotFoundError
@@ -211,22 +232,21 @@ class FilmService:
     
     async def _get_film_from_elastic(self, film_id: str) -> Optional[Film]:
         try:
-            doc = await self.elastic.get('movies', film_id)
-        except NotFoundError:
-            return None
-        return Film(**doc['_source'])
-    
-    async def _film_from_cache(self, film_id: str) -> Optional[Film]:
-        data = await self.redis.get(film_id)
-        if not data:
-            return None
-        film = Film.parse_raw(data)
-        return film
-    
-    async def _put_film_to_cache(self, film: Film):
-        await self.redis.set(film.id, film.json(), expire=60 * 5)
+            doc = await self.elastic.get(index='movies', id=film_id)
+        except NotFoundError as exc:
+            if isinstance(exc.info, dict) and exc.info.get('found') is False:
+                return None
+            raise  # например, не создан сам индекс
+        return Film(**{**doc['_source'], 'id': doc['_id']})
 
-@lru_cache()
+    async def _film_from_cache(self, film_id: str) -> Optional[Film]:
+        data = await self.redis.get(f'film:{film_id}')
+        return Film.parse_raw(data) if data is not None else None
+
+    async def _put_film_to_cache(self, film: Film):
+        await self.redis.set(f'film:{film.id}', film.json(), expire=60 * 5)
+
+
 def get_film_service(
     redis: Redis = Depends(get_redis),
     elastic: AsyncElasticsearch = Depends(get_elastic),
@@ -236,7 +256,9 @@ def get_film_service(
 
 В этом слое сосредоточена вся логика. Метод `get_by_id` реализует шаблон **cache-aside**: сначала выполняется обращение к кешу, при промахе — к основному хранилищу, после чего найденный результат помещается в кеш на будущее (здесь на 5 минут, `expire=60 * 5`). Приватные методы с подчёркиванием разделяют три операции: получение из Elasticsearch, получение из кеша и запись в кеш.
 
-Декоратор `@lru_cache()`, применённый к фабрике сервиса, гарантирует, что объект `FilmService` создаётся один раз, а не на каждый HTTP-запрос.
+Идентификатор документа Elasticsearch хранится в `_id`. Поле `id` внутри `_source` может отсутствовать. При чтении и записи в Redis используем один формат ключа, например `film:42`. Если в ответе Elasticsearch есть `found: false`, отсутствует сам фильм. Ошибку отсутствующего индекса нельзя выдавать за отсутствие фильма.
+
+Дороги соединения, а объект `FilmService` лишь хранит две ссылки на готовых клиентов. Его можно создавать на запрос. В исходном проекте у фабрики стоял декоратор `@lru_cache()`. Он кеширует результат для конкретных аргументов в пределах процесса. При одновременных первых вызовах [вычисление может повториться](https://docs.python.org/3/library/functools.html#functools.lru_cache). Кроме того, в кеше задержатся и сами клиенты после остановки приложения.
 
 ## Модели
 
@@ -259,19 +281,19 @@ class Film(BaseModel):
         json_dumps = orjson_dumps
 ```
 
-Модель является единственным описанием фильма, на которое опираются все слои. Pydantic разбирает по ней ответ, полученный от Elasticsearch, и он же сериализует разобранный объект в кеш и обратно. Класс `Config` подменяет стандартный модуль `json` на более быстрый `orjson`, поскольку на кешируемых ответах сериализация является далеко не самой дешёвой частью запроса.
+Модель из `models/film.py` описывает содержимое записи в кеше. Pydantic проверяет поля, собранные из ответа Elasticsearch, и восстанавливает объект из JSON при чтении из Redis. В этой версии Pydantic класс `Config` задаёт функции для работы с JSON. Вспомогательная функция декодирует байты, поскольку метод `json()` должен вернуть строку.
 
-Моделей здесь две: `models.Film` с полным набором полей и `Film` из слоя API всего с двумя. Это не дублирование: первая описывает содержимое хранилища, вторая — контракт, обещанный наружу. Добавление поля в хранилище не нарушает контракт, обещанный клиентам.
+Моделей здесь две: `models.film.Film` с полным набором полей и `Film` из слоя API всего с двумя. Это не дублирование: первая описывает содержимое хранилища, вторая — контракт, обещанный наружу. Добавление поля в хранилище не нарушает контракт, обещанный клиентам.
 
 ## Приёмы, заслуживающие заимствования
 
-В примере собраны решения, окупающиеся в любом сервисе, в том числе написанном для собственной установки.
+При проектировании сервиса для своей установки стоит рассмотреть следующие приёмы.
 
 * **разделение на слои**, при котором API, логика и доступ к данным существуют отдельно и заменяются независимо;
 * **внедрение зависимостей**, когда код не создаёт необходимые соединения сам, а получает их извне, что одновременно делает его тестируемым;
-* **конфигурация через переменные окружения**, не оставляющая в исходниках ни одного адреса или пароля;
-* **кеширование**, самый дешёвый способ ускорить сервис, если данные меняются редко, а запрашиваются часто;
+* **настройки через переменные окружения**, позволяющие передать адреса рабочих серверов при запуске. В коде оставлены локальные значения по умолчанию.
+* **кеширование** часто запрашиваемых данных, если допустима задержка их обновления;
 * **версионирование API**, при котором `/api/v1/` появляется с первого дня, чтобы впоследствии не нарушать работу существующих клиентов;
-* **асинхронность**, дающая при работе с сетью и базами выигрыш практически без дополнительных затрат.
+* **асинхронный ввод-вывод**, позволяющий обслуживать другие запросы в ожидании ответа хранилища. При этом по-прежнему нужно ограничивать время ожидания и число соединений.
 
 Запуск осуществляется в контейнерах, где Dockerfile для приложения соседствует с образами Redis и Elasticsearch, связанными через Docker Compose. Устройство такой сборки было разобрано в главе про [Docker](../dev/docker.md).

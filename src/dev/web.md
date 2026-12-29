@@ -670,7 +670,8 @@ FastAPI позволяет построить веб-сервис из обыч�
 """Журнал запусков установки: REST-сервис на FastAPI поверх SQLite."""
 import sqlite3
 
-from fastapi import FastAPI, HTTPException, Response
+from typing import Annotated
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Журнал запусков")
@@ -688,12 +689,14 @@ def sql(query, args=()):
         con.close()
 
 
-sql("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, energy REAL, current REAL)")
+sql("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+    "energy REAL NOT NULL, current REAL NOT NULL)")
+RunId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
 class Run(BaseModel):
-    energy: float = Field(gt=0, description="энергия пучка, МэВ")
-    current: float = Field(ge=0, description="ток пучка, мА")
+    energy: float = Field(gt=0, allow_inf_nan=False, description="энергия пучка, МэВ")
+    current: float = Field(ge=0, allow_inf_nan=False, description="ток пучка, мА")
 
 
 def as_dict(r):
@@ -707,21 +710,22 @@ def create(run: Run):
 
 
 @app.get("/runs")
-def runs(min_energy: float = 0):
-    rows, _, _ = sql("SELECT * FROM runs WHERE energy >= ?", (min_energy,))
+def runs(min_energy: float = Query(default=0, ge=0, allow_inf_nan=False)):
+    rows, _, _ = sql("SELECT id, energy, current FROM runs WHERE energy >= ? ORDER BY id",
+                     (min_energy,))
     return [as_dict(r) for r in rows]
 
 
 @app.get("/runs/{run_id}")
-def one(run_id: int):
-    rows, _, _ = sql("SELECT * FROM runs WHERE id = ?", (run_id,))
+def one(run_id: RunId):
+    rows, _, _ = sql("SELECT id, energy, current FROM runs WHERE id = ?", (run_id,))
     if not rows:
         raise HTTPException(404, "нет такого запуска")
     return as_dict(rows[0])
 
 
 @app.put("/runs/{run_id}")
-def replace(run_id: int, run: Run):
+def replace(run_id: RunId, run: Run):
     _, _, n = sql("UPDATE runs SET energy = ?, current = ? WHERE id = ?", (run.energy, run.current, run_id))
     if n == 0:
         raise HTTPException(404, "нет такого запуска")
@@ -729,14 +733,16 @@ def replace(run_id: int, run: Run):
 
 
 @app.delete("/runs/{run_id}", status_code=204)
-def delete(run_id: int):
+def delete(run_id: RunId):
     _, _, n = sql("DELETE FROM runs WHERE id = ?", (run_id,))
     if n == 0:
         raise HTTPException(404, "нет такого запуска")
     return Response(status_code=204)
 ```
 
-Каждая операция с базой открывает своё соединение SQLite и выполняет запрос в рамках отдельной транзакции: блок `with con` фиксирует её при успехе и откатывает при исключении. Обычные, не асинхронные, обработчики FastAPI выполняет в пуле потоков, поэтому отдельное соединение на каждый запрос безопасно и при параллельных запросах. Приложение запускает сервер ASGI uvicorn; аргумент `app:app` означает объект `app` из модуля `app.py`. Проверим сервис из `curl`; переменные `U` и `J` сокращают команды.
+У каждого запроса своё соединение с SQLite. Для записи `with con` фиксирует открытую транзакцию при успехе и откатывает при исключении. Само соединение закрывается в `finally`. Синхронные обработчики FastAPI выполняются в пуле потоков. Соединения между потоками не передаются, но несколько записей могут конкурировать за блокировку. `AUTOINCREMENT` нужен здесь, чтобы выданный ранее номер удалённого запуска не достался новому запуску.
+
+Сохраните программу как `app.py` в отдельном каталоге. При первом запуске она создаст `runs.db`. Приведённые ниже идентификаторы соответствуют изначально пустой таблице. Уже существующую таблицу команда `CREATE TABLE IF NOT EXISTS` не изменит. В команде запуска ASGI-сервера Uvicorn запись `app:app` означает объект `app` из модуля `app.py`. Проверим сервис из `curl`. Переменные `U` и `J` сокращают команды.
 
 ```bash
 $ uvicorn app:app --port 8000 >uv.log 2>&1 &
